@@ -23,6 +23,7 @@ All tools run via `uv run recap ...` (requires `ffmpeg` / `ffprobe` on `PATH`):
 ## References
 
 - [Editorial Craft](references/editorial-craft.md): film-recap cutting craft, beat alignment, and rewind avoidance.
+- [Shot Picks](references/shot-picks.md): how clips are matched to narration lines, and the `media/shot_picks.tsv` format.
 
 ## Working Safely in ChatCut
 
