@@ -21,6 +21,21 @@ ALLOWED_PLUGIN_KEYS = {
     "repository",
     "disabled",
 }
+EXPECTED_SKILLS = {
+    "movie-splitter",
+    "movie-recap-ingest",
+    "movie-recap-directing",
+    "movie-recaps-playbook",
+}
+EXPECTED_AGENTS = ["footage-watcher.md", "shot-director.md"]
+EXPECTED_ADRS = [
+    "README.md",
+    "adr-001-two-tier-shot-index.md",
+    "adr-002-word-synced-clauses-and-editorial-modes.md",
+    "adr-003-deterministic-gates-and-cropped-storyboard.md",
+    "adr-004-single-source-shot-plan-compiler.md",
+    "adr-005-plugin-organization-and-igpu-offload.md",
+]
 FORBIDDEN_PATTERNS = (
     "Ra:",
     "John Carter",
@@ -46,6 +61,7 @@ def test_plugin_manifest_valid() -> None:
 
     assert set(data.keys()).issubset(ALLOWED_PLUGIN_KEYS)
     assert data["name"] == "tuberunner-movie-recaps"
+    assert data["version"] == "0.2.0"
     assert isinstance(data["description"], str) and data["description"].strip()
     assert (REPO_ROOT / data["logo"]).is_file()
 
@@ -61,7 +77,7 @@ def test_rules_skills_agents_respect_antigravity_limits() -> None:
     assert not agents_md.read_text(encoding="utf-8").lstrip().startswith("---")
 
     skill_files = list((REPO_ROOT / "skills").glob("*/SKILL.md"))
-    assert len(skill_files) == 3
+    assert {p.parent.name for p in skill_files} == EXPECTED_SKILLS
     for skill_md in skill_files:
         meta, body = _parse_frontmatter(skill_md.read_text(encoding="utf-8"))
         assert len(meta["name"]) <= 64
@@ -69,24 +85,30 @@ def test_rules_skills_agents_respect_antigravity_limits() -> None:
         assert len(body.splitlines()) < 500
         assert len(body.encode("utf-8")) < 24_000
 
-    agent_files = list((REPO_ROOT / "agents").glob("*.md"))
-    assert [p.name for p in agent_files] == ["footage-watcher.md"]
+    agent_files = sorted((REPO_ROOT / "agents").glob("*.md"), key=lambda p: p.name)
+    assert [p.name for p in agent_files] == EXPECTED_AGENTS
     for agent_md in agent_files:
         meta, body = _parse_frontmatter(agent_md.read_text(encoding="utf-8"))
         assert len(meta["name"]) <= 64
         assert len(meta["description"]) <= 1_024
         assert len(body.encode("utf-8")) < 24_000
+        for ref_skill in meta.get("skills") or ():
+            assert ref_skill in EXPECTED_SKILLS, f"Unknown skill {ref_skill!r} in {agent_md.name}"
 
 
-def test_playbook_template_has_all_six_areas() -> None:
+def test_playbook_template_and_architecture_docs_present() -> None:
     pb = REPO_ROOT / "skills" / "movie-recaps-playbook"
     assert (pb / "playbook.yaml").is_file()
     for area in ("titles", "thumbnails", "description-tags", "scripts", "visual-editing", "audio-bgm"):
         assert (pb / "references" / f"{area}.md").is_file()
 
+    arch_dir = REPO_ROOT / "docs" / "architecture"
+    for doc_name in EXPECTED_ADRS:
+        assert (arch_dir / doc_name).is_file()
+
 
 def test_no_personal_channel_leftovers() -> None:
-    for folder in ("agents", "rules", "skills", "src"):
+    for folder in ("agents", "rules", "skills", "src", "docs"):
         for path in (REPO_ROOT / folder).rglob("*"):
             if not path.is_file() or "__pycache__" in path.parts:
                 continue

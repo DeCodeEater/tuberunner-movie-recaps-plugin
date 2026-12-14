@@ -6,7 +6,7 @@ description: Niche playbook template for movie-recaps (shorts and long-form). St
 # movie-recaps Playbook
 
 This playbook holds transferable craft and measured ranges for the **movie-recaps** niche.
-Populate each area below using TubeRunner's `channel-research` skill (and `recap analyze-titles` for title archetype breakdowns).
+Populate each area below using TubeRunner's `channel-research` skill (and `recap analyze-titles <manifest.json|titles.txt>` for title opener and structural archetype breakdowns).
 
 ## Areas
 

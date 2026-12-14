@@ -13,7 +13,7 @@
 
 ## Patterns
 
-- No patterns recorded yet.
+- Run `recap analyze-titles <manifest.json|titles.txt>` during competitor research to classify title openers and structural archetypes; no patterns recorded yet.
 
 ## Pitfalls
 
