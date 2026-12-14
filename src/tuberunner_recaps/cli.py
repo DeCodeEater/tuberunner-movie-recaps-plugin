@@ -52,6 +52,18 @@ def _cmd_analyze_titles_raw(rest: list[str]) -> int:
     return int(recap_titles_main(rest))
 
 
+def _cmd_index_scene_raw(rest: list[str]) -> int:
+    from tuberunner_recaps.directing.catalog import main_index_scene
+
+    return int(main_index_scene(rest))
+
+
+def _cmd_query_shots_raw(rest: list[str]) -> int:
+    from tuberunner_recaps.directing.catalog import main_query_shots
+
+    return int(main_query_shots(rest))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="recap",
@@ -117,6 +129,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_titles.add_argument("rest", nargs=argparse.REMAINDER)
     p_titles.set_defaults(func=lambda a: _cmd_analyze_titles_raw(list(a.rest)))
 
+    p_idx = sub.add_parser(
+        "index-scene",
+        add_help=False,
+        help="Index every shot in script-targeted scene ranges into shots_catalog.tsv",
+    )
+    p_idx.add_argument("rest", nargs=argparse.REMAINDER)
+    p_idx.set_defaults(func=lambda a: _cmd_index_scene_raw(list(a.rest)))
+
+    p_qry = sub.add_parser(
+        "query-shots",
+        add_help=False,
+        help="Query Tier-2 shots_catalog.tsv and/or Tier-1 broll_bank.tsv",
+    )
+    p_qry.add_argument("rest", nargs=argparse.REMAINDER)
+    p_qry.set_defaults(func=lambda a: _cmd_query_shots_raw(list(a.rest)))
+
     return parser
 
 
@@ -130,6 +158,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "chatcut-check": _cmd_chatcut_check_raw,
         "check-clips": _cmd_check_clips_raw,
         "analyze-titles": _cmd_analyze_titles_raw,
+        "index-scene": _cmd_index_scene_raw,
+        "query-shots": _cmd_query_shots_raw,
     }
     if raw and raw[0] in dispatch:
         return dispatch[raw[0]](raw[1:])

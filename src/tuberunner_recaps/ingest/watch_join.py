@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Sequence
 
 from tuberunner_recaps.core.media import run_ffmpeg_decode
+from tuberunner_recaps.ingest.broll_bank import collect_part_broll, write_broll_bank
 
 BEGIN, END = "<!-- join.py: begin (generated, edit the part files instead) -->", "<!-- join.py: end -->"
 BEAT_COLS = ["start", "end", "what", "who", "dialogue", "shots", "meaning", "tag"]
@@ -245,6 +246,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.film:
         measure_luma(args.film, watch / "luma.tsv")
 
+    luma_tsv = watch / "luma.tsv"
+    luma_samples: list[tuple[float, float]] | None = None
+    if luma_tsv.exists():
+        luma_samples = [
+            (float(r["time"]), float(r["luma"]))
+            for r in csv.DictReader(luma_tsv.open(encoding="utf-8"), delimiter="\t")
+        ]
+
+    broll_entries: list[dict] = []
+    for p in done:
+        b_rows, b_probs = collect_part_broll(
+            p.n, p.start, p.end, p.file, watch, luma_samples=luma_samples
+        )
+        broll_entries.extend(b_rows)
+        problems.extend(b_probs)
+        p.problems.extend(b_probs)
+
+    broll_lines: list[str] = []
+    if done or broll_entries:
+        b_counts = write_broll_bank(broll_entries, watch / "broll_bank.tsv")
+        if broll_entries:
+            by_cat = ", ".join(f"{v} {k}" for k, v in sorted(b_counts.items()))
+            broll_lines = [f"`media/watch/broll_bank.tsv`: {len(broll_entries)} reusable B-roll entries ({by_cat})."]
+        else:
+            broll_lines = ["`media/watch/broll_bank.tsv`: 0 entries logged yet (add `## B-roll bank` tables in part files)."]
+
     text = watch_md.read_text(encoding="utf-8")
     status = [dict(part=f"{p.n:02d}", range=f"{p.start:.1f}–{p.end:.1f}", watched="yes" if p.watched else "no",
                    checked="yes" if p.checked else "no", beats=len(p.beats),
@@ -253,7 +280,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     block = [BEGIN, "", "## Parts", "", *table(["part", "range", "watched", "checked", "beats", "problems"], status),
              "", "## Beat log", "", "All times are film seconds. Each row's `part` is the file to fix it in.", "",
              *table(["part", *BEAT_COLS], [{**b, "part": f"{b['_part']:02d}"} for b in beats]),
-             "", "## Darkness", "", *darkness(beats, watch / "luma.tsv")]
+             "", "## Darkness", "", *darkness(beats, luma_tsv)]
+    if broll_lines:
+        block += ["", "## B-roll bank", "", *broll_lines]
     if cut_lines:
         block += ["", "## Cuts", "", *cut_lines]
     block += ["", END]
