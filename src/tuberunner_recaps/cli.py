@@ -10,44 +10,44 @@ from tuberunner_recaps import __version__
 
 
 def _cmd_split_movie_raw(rest: list[str]) -> int:
-    from tuberunner_recaps.split_movie import main as split_movie_main
+    from tuberunner_recaps.splitter.split_movie import main as split_movie_main
 
     return int(split_movie_main(rest))
 
 
 def _cmd_subtitles_raw(rest: list[str]) -> int:
-    from tuberunner_recaps.opensubtitles import main as subs_main
+    from tuberunner_recaps.ingest.opensubtitles import main as subs_main
 
     return int(subs_main(rest))
 
 
 def _cmd_shots_raw(rest: list[str]) -> int:
-    from tuberunner_recaps.shots import main as shots_main
+    from tuberunner_recaps.ingest.shots import main as shots_main
 
     return int(shots_main(rest))
 
 
 def _cmd_watch_raw(rest: list[str]) -> int:
-    from tuberunner_recaps.watch_join import main as watch_join_main
+    from tuberunner_recaps.ingest.watch_join import main as watch_join_main
 
     args = rest[1:] if rest and rest[0] == "join" else rest
     return int(watch_join_main(args))
 
 
 def _cmd_chatcut_check_raw(rest: list[str]) -> int:
-    from tuberunner_recaps.chatcut_check import main as chatcut_check_main
+    from tuberunner_recaps.checks.chatcut_check import main as chatcut_check_main
 
     return int(chatcut_check_main(rest))
 
 
 def _cmd_check_clips_raw(rest: list[str]) -> int:
-    from tuberunner_recaps.clip_checks import main as check_clips_main
+    from tuberunner_recaps.checks.clip_checks import main as check_clips_main
 
     return int(check_clips_main(rest))
 
 
 def _cmd_analyze_titles_raw(rest: list[str]) -> int:
-    from tuberunner_recaps.recap_titles import main as recap_titles_main
+    from tuberunner_recaps.research.recap_titles import main as recap_titles_main
 
     return int(recap_titles_main(rest))
 

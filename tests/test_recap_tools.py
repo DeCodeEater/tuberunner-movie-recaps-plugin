@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from tuberunner_recaps import chatcut_check, clip_checks, recap_titles, watch_join
+from tuberunner_recaps.core import media as core_media
 
 
 def test_duplicate_hold_and_rewind_checks(tmp_path: Path) -> None:
@@ -126,3 +127,27 @@ def test_recap_cli_help(args: list[str]) -> None:
         check=False,
     )
     assert res.returncode == 0, res.stderr
+
+
+def test_hwaccel_input_args_and_decode_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TUBERUNNER_NO_HWACCEL", raising=False)
+    args = core_media.hwaccel_input_args()
+    assert args in (["-hwaccel", "d3d11va"], ["-hwaccel", "auto"])
+
+    monkeypatch.setenv("TUBERUNNER_NO_HWACCEL", "1")
+    assert core_media.hwaccel_input_args() == []
+    monkeypatch.delenv("TUBERUNNER_NO_HWACCEL", raising=False)
+
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **_kwargs):
+        calls.append(list(cmd))
+        rc = 1 if "-hwaccel" in cmd else 0
+        return subprocess.CompletedProcess(cmd, rc, stdout="", stderr="hwaccel failed" if rc else "")
+
+    monkeypatch.setattr(core_media.subprocess, "run", fake_run)
+    res = core_media.run_ffmpeg_decode(["-version"], check=True)
+    assert res.returncode == 0
+    assert len(calls) == 2
+    assert "-hwaccel" in calls[0]
+    assert "-hwaccel" not in calls[1]
