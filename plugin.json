@@ -1,0 +1,12 @@
+{
+  "name": "tuberunner-movie-recaps",
+  "displayName": "TubeRunner Movie Recaps",
+  "version": "0.1.0",
+  "description": "Movie Recaps add-on plugin for TubeRunner: dialogue-free movie splitting, OpenSubtitles lookup, parallel footage watching, ChatCut/timeline clip-reuse checks, recap title archetype analysis, and a 6-area Movie Recaps playbook template.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Split a movie into 10 dialogue-free parts with subtitles",
+    "Watch source footage in parallel parts and build WATCH.md",
+    "Check my Movie Recaps timeline for reused clips and rewinds"
+  ]
+}

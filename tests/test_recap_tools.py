@@ -1,0 +1,128 @@
+"""Unit and CLI tests for tuberunner_recaps tools."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tuberunner_recaps import chatcut_check, clip_checks, recap_titles, watch_join
+
+
+def test_duplicate_hold_and_rewind_checks(tmp_path: Path) -> None:
+    clips = [
+        {"id": "c1", "source": "film.mp4", "in": 10.0, "out": 12.0, "duration": 2.0, "timeline_start": 0.0},
+        {"id": "c2", "source": "film.mp4", "in": 11.0, "out": 13.0, "duration": 2.0, "timeline_start": 2.0},
+    ]
+    dups = clip_checks._check_duplicate_clips(clips)
+    assert dups, "Expected overlapping source intervals to be flagged as DUP"
+
+    long_clips, _, _ = clip_checks._check_copyright_cuts(clips)
+    assert len(long_clips) == 2
+
+    rewind_clips = [
+        {"id": "c1", "source": "film.mp4", "in": 20.0, "out": 22.0, "duration": 2.0, "timeline_start": 0.0},
+        {"id": "c2", "source": "film.mp4", "in": 18.0, "out": 19.8, "duration": 1.8, "timeline_start": 2.0},
+    ]
+    rewinds = clip_checks._check_rewinds(rewind_clips)
+    assert rewinds, "Expected later-then-earlier source intervals to be flagged as REWIND"
+
+    tl_path = tmp_path / "timeline.json"
+    tl_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "canvas": {"width": 1080, "height": 1920, "fps": 30},
+                "sources": {"s1": "film.mp4"},
+                "video": [
+                    {"id": "v1", "source": "s1", "in": 10.0, "out": 11.5},
+                    {"id": "v2", "source": "s1", "in": 15.0, "out": 16.5},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert clip_checks.main([str(tl_path), "--json"]) == 0
+
+
+def test_chatcut_check_clean_and_dup_project(tmp_path: Path) -> None:
+    proj = tmp_path / "demo.chatcutproject"
+    (proj / "assets" / "video").mkdir(parents=True)
+    (proj / "timelines").mkdir(parents=True)
+
+    asset_file = tmp_path / "source_movie.mp4"
+    asset_file.write_bytes(b"")
+    (proj / "assets" / "video" / "v1.json").write_text(
+        json.dumps({"id": "v1", "path": str(asset_file)}),
+        encoding="utf-8",
+    )
+
+    clean_tl = {
+        "id": "tl1",
+        "fps": 30,
+        "videoItems": [
+            {"id": "item1", "assetId": "v1", "trackId": "V1", "startFrame": 0, "durationFrames": 60, "sourceIn": 1_000_000},
+            {"id": "item2", "assetId": "v1", "trackId": "V1", "startFrame": 60, "durationFrames": 60, "sourceIn": 5_000_000},
+        ],
+    }
+    (proj / "timelines" / "tl1.json").write_text(json.dumps(clean_tl), encoding="utf-8")
+    assert chatcut_check.main([str(proj), "--json"]) == 0
+
+    dup_tl = {
+        "id": "tl1",
+        "fps": 30,
+        "videoItems": [
+            {"id": "item1", "assetId": "v1", "trackId": "V1", "startFrame": 0, "durationFrames": 60, "sourceIn": 1_000_000},
+            {"id": "item2", "assetId": "v1", "trackId": "V1", "startFrame": 60, "durationFrames": 60, "sourceIn": 1_500_000},
+        ],
+    }
+    (proj / "timelines" / "tl1.json").write_text(json.dumps(dup_tl), encoding="utf-8")
+    assert chatcut_check.main([str(proj), "--json"]) == 1
+
+
+def test_watch_join_cells() -> None:
+    row = "| 0.0 | 5.5 | Hero enters | Hero | \"Hello\" | 1.2s wide | Establishes scene | [observed] |"
+    parsed = watch_join.cells(row)
+    assert parsed[0] == "0.0"
+    assert parsed[2] == "Hero enters"
+    assert parsed[-1] == "[observed]"
+
+
+def test_recap_titles_classification() -> None:
+    r1 = recap_titles.analyze_recap_title("In 2099, Every Citizen Must Pass a Test")
+    assert r1["opener_type"] == "time_or_world_setting"
+    assert r1["archetype"] == "world_rule_dystopia"
+
+    r2 = recap_titles.analyze_recap_title("A Man Buys a House Unaware of What Lives Inside")
+    assert r2["opener_type"] == "anonymous_protagonist"
+    assert r2["archetype"] == "dramatic_irony_trap"
+
+    r3 = recap_titles.analyze_recap_title("Astronauts Land on Mars Only To Find a Body")
+    assert r3["opener_type"] == "role_or_group"
+    assert r3["archetype"] == "premise_twist_but_only_to"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--help"],
+        ["split-movie", "--help"],
+        ["subtitles", "--help"],
+        ["shots", "--help"],
+        ["watch", "--help"],
+        ["chatcut-check", "--help"],
+        ["check-clips", "--help"],
+        ["analyze-titles", "--help"],
+    ],
+)
+def test_recap_cli_help(args: list[str]) -> None:
+    res = subprocess.run(
+        [sys.executable, "-m", "tuberunner_recaps.cli", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
