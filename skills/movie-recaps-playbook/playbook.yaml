@@ -1,0 +1,14 @@
+schema_version: 1
+slug: movie-recaps-playbook
+niche: movie-recaps
+format: both
+areas:
+- titles
+- thumbnails
+- description-tags
+- scripts
+- visual-editing
+- audio-bgm
+corpus:
+  competitors: []
+  last_updated: null

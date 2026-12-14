@@ -1,0 +1,95 @@
+"""Plugin manifest, Antigravity limits, and hygiene tests for tuberunner-movie-recaps."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ALLOWED_PLUGIN_KEYS = {
+    "name",
+    "displayName",
+    "version",
+    "description",
+    "logo",
+    "suggestedPrompts",
+    "author",
+    "homepage",
+    "repository",
+    "disabled",
+}
+FORBIDDEN_PATTERNS = (
+    "Ra:",
+    "John Carter",
+    "CHANNEL.md",
+    "core-copyright",
+    "Edge of Tomorrow",
+    "user decision",
+)
+
+
+def _parse_frontmatter(text: str) -> tuple[dict, str]:
+    match = re.match(r"^---\r?\n(.*?)\r?\n---\r?\n(.*)$", text, flags=re.DOTALL)
+    assert match is not None, "Missing YAML frontmatter"
+    meta = yaml.safe_load(match.group(1))
+    assert isinstance(meta, dict), "Frontmatter must be a mapping"
+    return meta, match.group(2)
+
+
+def test_plugin_manifest_valid() -> None:
+    manifest_path = REPO_ROOT / "plugin.json"
+    assert manifest_path.is_file()
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    assert set(data.keys()).issubset(ALLOWED_PLUGIN_KEYS)
+    assert data["name"] == "tuberunner-movie-recaps"
+    assert isinstance(data["description"], str) and data["description"].strip()
+    assert (REPO_ROOT / data["logo"]).is_file()
+
+    prompts = data["suggestedPrompts"]
+    assert isinstance(prompts, list) and len(prompts) == 3
+    assert all(isinstance(p, str) and p.strip() for p in prompts)
+
+
+def test_rules_skills_agents_respect_antigravity_limits() -> None:
+    agents_md = REPO_ROOT / "rules" / "AGENTS.md"
+    assert agents_md.is_file()
+    assert len(agents_md.read_bytes()) < 24_000
+    assert not agents_md.read_text(encoding="utf-8").lstrip().startswith("---")
+
+    skill_files = list((REPO_ROOT / "skills").glob("*/SKILL.md"))
+    assert len(skill_files) == 3
+    for skill_md in skill_files:
+        meta, body = _parse_frontmatter(skill_md.read_text(encoding="utf-8"))
+        assert len(meta["name"]) <= 64
+        assert len(meta["description"]) <= 1_024
+        assert len(body.splitlines()) < 500
+        assert len(body.encode("utf-8")) < 24_000
+
+    agent_files = list((REPO_ROOT / "agents").glob("*.md"))
+    assert [p.name for p in agent_files] == ["footage-watcher.md"]
+    for agent_md in agent_files:
+        meta, body = _parse_frontmatter(agent_md.read_text(encoding="utf-8"))
+        assert len(meta["name"]) <= 64
+        assert len(meta["description"]) <= 1_024
+        assert len(body.encode("utf-8")) < 24_000
+
+
+def test_playbook_template_has_all_six_areas() -> None:
+    pb = REPO_ROOT / "skills" / "movie-recaps-playbook"
+    assert (pb / "playbook.yaml").is_file()
+    for area in ("titles", "thumbnails", "description-tags", "scripts", "visual-editing", "audio-bgm"):
+        assert (pb / "references" / f"{area}.md").is_file()
+
+
+def test_no_personal_channel_leftovers() -> None:
+    for folder in ("agents", "rules", "skills", "src"):
+        for path in (REPO_ROOT / folder).rglob("*"):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for forbidden in FORBIDDEN_PATTERNS:
+                assert forbidden not in text, f"Found {forbidden!r} in {path}"
