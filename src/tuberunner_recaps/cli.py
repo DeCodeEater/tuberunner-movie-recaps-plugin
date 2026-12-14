@@ -64,6 +64,24 @@ def _cmd_query_shots_raw(rest: list[str]) -> int:
     return int(main_query_shots(rest))
 
 
+def _cmd_validate_plan_raw(rest: list[str]) -> int:
+    from tuberunner_recaps.directing.shot_plan import main as validate_plan_main
+
+    return int(validate_plan_main(rest))
+
+
+def _cmd_storyboard_raw(rest: list[str]) -> int:
+    from tuberunner_recaps.directing.storyboard import main as storyboard_main
+
+    return int(storyboard_main(rest))
+
+
+def _cmd_compile_plan_raw(rest: list[str]) -> int:
+    from tuberunner_recaps.directing.compiler import main as compile_plan_main
+
+    return int(compile_plan_main(rest))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="recap",
@@ -145,6 +163,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_qry.add_argument("rest", nargs=argparse.REMAINDER)
     p_qry.set_defaults(func=lambda a: _cmd_query_shots_raw(list(a.rest)))
 
+    p_val = sub.add_parser(
+        "validate-plan",
+        add_help=False,
+        help="Run zero-quota deterministic gates on shot_plan.json",
+    )
+    p_val.add_argument("rest", nargs=argparse.REMAINDER)
+    p_val.set_defaults(func=lambda a: _cmd_validate_plan_raw(list(a.rest)))
+
+    p_sb = sub.add_parser(
+        "storyboard",
+        add_help=False,
+        help="Render cropped IN | MID | OUT storyboard JPEGs from shot_plan.json",
+    )
+    p_sb.add_argument("rest", nargs=argparse.REMAINDER)
+    p_sb.set_defaults(func=lambda a: _cmd_storyboard_raw(list(a.rest)))
+
+    p_comp = sub.add_parser(
+        "compile-plan",
+        add_help=False,
+        help="Compile shot_plan.json into ChatCut edit_item batches and timeline.json",
+    )
+    p_comp.add_argument("rest", nargs=argparse.REMAINDER)
+    p_comp.set_defaults(func=lambda a: _cmd_compile_plan_raw(list(a.rest)))
+
     return parser
 
 
@@ -160,6 +202,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "analyze-titles": _cmd_analyze_titles_raw,
         "index-scene": _cmd_index_scene_raw,
         "query-shots": _cmd_query_shots_raw,
+        "validate-plan": _cmd_validate_plan_raw,
+        "storyboard": _cmd_storyboard_raw,
+        "compile-plan": _cmd_compile_plan_raw,
     }
     if raw and raw[0] in dispatch:
         return dispatch[raw[0]](raw[1:])

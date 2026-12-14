@@ -30,7 +30,18 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from tuberunner_recaps.checks.clip_checks import MAX_CLIP_S, _check_copyright_cuts, _check_duplicate_clips, _check_rewinds, _load_cuts  # noqa: E402
+from tuberunner_recaps.checks.clip_checks import (  # noqa: E402
+    MAX_CLIP_S,
+    _check_copyright_cuts,
+    _check_cut_straddles,
+    _check_dark_spans,
+    _check_duplicate_clips,
+    _check_plan_drift,
+    _check_rewinds,
+    _load_cuts,
+    _load_luma,
+)
+from tuberunner_recaps.core.media import load_json
 
 _US = 1_000_000
 REPO_ROOT = Path.cwd()
@@ -158,7 +169,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeline", help="Timeline id (or prefix) when the project has several")
     ap.add_argument("--film", help="Text in the film's file path; default: any video asset outside this repo")
     ap.add_argument("--fps", type=float, default=30.0, help="Timeline frame rate (default 30)")
-    ap.add_argument("--cuts", type=Path, help="Film shot-cut times (JSON {\"cuts\": [...]} or text), to sharpen the rewind warning")
+    ap.add_argument("--cuts", type=Path, help="Film shot-cut times (JSON {\"cuts\": [...]} or text), to sharpen the rewind warning and check cut straddles")
+    ap.add_argument("--luma", type=Path, help="Keyframe luma.tsv from watch join, to check dark clips")
+    ap.add_argument("--plan", type=Path, help="Optional shot_plan.json to verify VO/timeline sync drift")
+    ap.add_argument("--max-drift-s", type=float, default=0.12, help="Allowed timeline/source drift in seconds")
     ap.add_argument("--report-only", action="store_true", help="Print the numbers but always exit 0")
     ap.add_argument("--json", action="store_true", help="Print the full result as JSON")
     args = ap.parse_args(argv)
@@ -173,19 +187,30 @@ def main(argv: list[str] | None = None) -> int:
     if not spans and not audio:
         raise SystemExit("No film clips found. Check --film, or that the film is a video asset outside the repo.")
 
+    cuts = _load_cuts(args.cuts) if args.cuts else None
+    luma_samples = _load_luma(args.luma) if args.luma else None
+    plan = load_json(args.plan) if args.plan else None
+
     long_clips, runs, stats = _check_copyright_cuts(spans)
     joins = transitions(timeline, proj, {s["item_id"] for s in spans})
     dups = _check_duplicate_clips(spans)
-    rewinds = _check_rewinds(spans, _load_cuts(args.cuts) if args.cuts else None)
+    rewinds = _check_rewinds(spans, cuts)
+    plan_drift = _check_plan_drift(spans, plan, max_drift_s=args.max_drift_s) if plan is not None else None
+    allowed_cut_ids = set(plan_drift["allowed_cut_ids"]) if plan_drift else None
+    straddles = _check_cut_straddles(spans, cuts, allowed_ids=allowed_cut_ids)
+    dark_clips = _check_dark_spans(spans, luma_samples)
     a_long, a_runs, _ = _check_copyright_cuts(audio)
     speeds = [s for s in spans if abs(s["speed"] - 1.0) > 1e-6]
     ok = not dups
+    if plan_drift is not None:
+        ok = ok and not plan_drift["count_mismatch"] and not plan_drift["drifts"] and not straddles
     films = sorted({s["source"] for s in spans + audio})
 
     if args.json:
         print(json.dumps({"pass": ok, "timeline": str(tl_path), "films": films, "clips": len(spans),
                           "film_audio_clips": len(audio), "stats": stats, "long_clips": long_clips,
                           "contiguous_runs": runs, "duplicates": dups,
+                          "cut_straddles": straddles, "dark_clips": dark_clips, "plan_drift": plan_drift,
                           "film_audio": {"long": a_long, "runs": a_runs},
                           "transitions": joins,
                           "speed_changed": [s["id"] for s in speeds], "possible_rewinds": rewinds}, indent=2))
@@ -209,6 +234,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  HOLD  {' '.join(r['ids'])}: {r['run_src_s']:.2f} s of near-continuous source")
     for d in dups:
         print(f"  DUP   {d.get('a_id')} / {d.get('b_id')}: {d['overlap_s']:.2f} s shown twice")
+    for st in straddles:
+        print(f"  STRADDLE {st['id']:>5}: straddles internal cut(s) {st['cuts']}")
+    for dk in dark_clips:
+        print(f"  DARK     {dk['id']:>5}: mean luma {dk['mean_luma']} ({dk['dark_share']:.0%} dark)")
+    if plan_drift:
+        if plan_drift["count_mismatch"]:
+            print(f"  DRIFT    clip count {plan_drift['actual_count']} != planned {plan_drift['expected_count']} ({plan_drift['scope']})")
+        for dr in plan_drift["drifts"]:
+            print(
+                f"  DRIFT    {dr['id']:>5} ({dr['clause_id']}): "
+                f"tl={dr['timeline_drift_s']}s dur={dr['duration_drift_s']}s src={dr['source_in_drift_s']}s"
+            )
     for s in speeds:
         print(f"  SPEED {s['id']:>5} at {_tc(s['timeline_start'])}: {s['speed']:.2f}x")
     for r in rewinds:
