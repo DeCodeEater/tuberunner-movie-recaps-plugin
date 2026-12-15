@@ -271,3 +271,182 @@ def test_directing_pipeline_cli_help(subcmd: str) -> None:
         check=False,
     )
     assert res.returncode == 0, res.stderr
+
+
+def test_longform_contain_framing_compiler_and_copyright_gates(tmp_path: Path) -> None:
+    from tuberunner_recaps.core.profiles import resolve_format_profile
+
+    long_plan = {
+        "schema_version": 1,
+        "project": "demo-longform",
+        "format": "long-form",
+        "source_video": "film.mp4",
+        "source_width": 1920,
+        "source_height": 800,
+        "canvas": {"width": 1920, "height": 1080, "fps": 30},
+        "clauses": [
+            {
+                "clause_id": "C001",
+                "line_id": "L1",
+                "text": "Opening hook shot.",
+                "mode": "literal-action",
+                "timeline_start": 0.0,
+                "timeline_end": 2.0,
+                "shot_ref": "S0001",
+                "src_in": 10.0,
+                "src_out": 12.0,
+                "transition": "dissolve_4f",
+                "desaturate": True,
+            },
+            {
+                "clause_id": "C002",
+                "line_id": "L2",
+                "text": "Second beat past 15s but inside 30s longform hook.",
+                "mode": "literal-action",
+                "timeline_start": 20.0,
+                "timeline_end": 22.0,
+                "shot_ref": "S0010",
+                "src_in": 50.0,
+                "src_out": 52.0,
+            },
+            {
+                "clause_id": "C003",
+                "line_id": "L3",
+                "text": "Body beat after 30s hook.",
+                "mode": "literal-action",
+                "timeline_start": 32.0,
+                "timeline_end": 34.0,
+                "shot_ref": "S0020",
+                "src_in": 100.0,
+                "src_out": 102.0,
+            },
+        ],
+    }
+
+    prof = resolve_format_profile(long_plan)
+    assert prof.format == "long-form"
+    assert prof.framing == "contain"
+    assert prof.hook_end_s == 30.0
+    assert prof.allow_film_dialogue is False
+
+    res_ok = validate_shot_plan(long_plan)
+    assert res_ok["pass"] is True
+    assert res_ok["errors"] == []
+
+    out_dir = tmp_path / "compiled_lf"
+    hook_rep = compile_shot_plan(long_plan, out_dir, scope="hook", video_asset_id="VID_LF")
+    assert hook_rep["clip_count"] == 2
+    batch = json.loads(Path(hook_rep["chatcut_batch_path"]).read_text(encoding="utf-8"))
+    assert batch["format"] == "long-form"
+    assert batch["framing"] == "contain"
+    a0 = batch["batches"][0]["adds"][0]
+    assert a0["width"] == 1920.0
+    assert a0["height"] == 800.0
+    assert a0["left"] == 0.0
+    assert a0["top"] == 140.0
+    assert batch["clause_map"][0]["transition"] == "dissolve_4f"
+    assert batch["clause_map"][0]["desaturate"] is True
+
+    # Copyright gate violations in long-form: FILM_AUDIO_DISALLOWED, CLIP_TOO_LONG, CONTIGUOUS_RUN_TOO_LONG
+    bad_lf = {
+        "schema_version": 1,
+        "project": "bad-lf",
+        "format": "long-form",
+        "source_video": "film.mp4",
+        "source_width": 1920,
+        "source_height": 800,
+        "canvas": {"width": 1920, "height": 1080, "fps": 30},
+        "clauses": [
+            {
+                "clause_id": "C001",
+                "line_id": "L1",
+                "text": "Too long clip.",
+                "mode": "literal-action",
+                "timeline_start": 0.0,
+                "timeline_end": 5.0,
+                "shot_ref": "S0001",
+                "src_in": 10.0,
+                "src_out": 15.0,
+            },
+            {
+                "clause_id": "C002",
+                "line_id": "L2",
+                "text": "Disallowed dialogue.",
+                "mode": "film-dialogue-clip",
+                "timeline_start": 5.0,
+                "timeline_end": 7.5,
+                "shot_ref": "S0002",
+                "src_in": 30.0,
+                "src_out": 32.5,
+            },
+            {
+                "clause_id": "C003",
+                "line_id": "L3",
+                "text": "Contiguous gap < 3.0s.",
+                "mode": "literal-action",
+                "timeline_start": 7.5,
+                "timeline_end": 10.0,
+                "shot_ref": "S0003",
+                "src_in": 34.0,
+                "src_out": 36.5,
+            },
+        ],
+    }
+    res_bad = validate_shot_plan(bad_lf)
+    assert res_bad["pass"] is False
+    codes = {e["code"] for e in res_bad["errors"]}
+    assert "CLIP_TOO_LONG" in codes
+    assert "FILM_AUDIO_DISALLOWED" in codes
+    assert "CONTIGUOUS_RUN_TOO_LONG" in codes
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg required")
+def test_render_storyboard_longform_contain_and_bw(tmp_path: Path) -> None:
+    video = tmp_path / "wide.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x266:rate=24:duration=3",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            str(video),
+        ],
+        check=True,
+    )
+    plan = {
+        "schema_version": 1,
+        "project": "sb-lf",
+        "format": "long-form",
+        "source_video": str(video),
+        "source_width": 640,
+        "source_height": 266,
+        "canvas": {"width": 1920, "height": 1080, "fps": 30},
+        "clauses": [
+            {
+                "clause_id": "C001",
+                "line_id": "L1",
+                "text": "Desaturated widescreen frame.",
+                "mode": "literal-action",
+                "timeline_start": 0.0,
+                "timeline_end": 1.5,
+                "shot_ref": "S0001",
+                "src_in": 0.2,
+                "src_out": 1.7,
+                "desaturate": True,
+                "on_screen": "Widescreen B&W",
+            }
+        ],
+    }
+    manifest = render_storyboard(plan, tmp_path / "sb_lf", rows_per_page=1, thumb_height=180)
+    assert manifest["page_count"] == 1
+    assert Path(manifest["pages"][0]["path"]).is_file()

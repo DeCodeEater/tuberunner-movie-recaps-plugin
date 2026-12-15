@@ -37,11 +37,14 @@ from tuberunner_recaps.checks.clip_checks import (  # noqa: E402
     _check_dark_spans,
     _check_duplicate_clips,
     _check_plan_drift,
+    _check_policy_violations,
     _check_rewinds,
     _load_cuts,
     _load_luma,
+    _resolve_check_policy,
 )
 from tuberunner_recaps.core.media import load_json
+from tuberunner_recaps.core.profiles import ALLOWED_FORMATS
 
 _US = 1_000_000
 REPO_ROOT = Path.cwd()
@@ -172,7 +175,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cuts", type=Path, help="Film shot-cut times (JSON {\"cuts\": [...]} or text), to sharpen the rewind warning and check cut straddles")
     ap.add_argument("--luma", type=Path, help="Keyframe luma.tsv from watch join, to check dark clips")
     ap.add_argument("--plan", type=Path, help="Optional shot_plan.json to verify VO/timeline sync drift")
+    ap.add_argument(
+        "--format",
+        choices=ALLOWED_FORMATS,
+        default=None,
+        help="Format copyright profile (shorts or long-form)",
+    )
     ap.add_argument("--max-drift-s", type=float, default=0.12, help="Allowed timeline/source drift in seconds")
+    ap.add_argument("--max-clip-s", type=float, default=None, help="Hold warning threshold in seconds")
+    ap.add_argument("--hard-max-clip-s", type=float, default=None, help="Hard-fail threshold for single clip duration")
+    ap.add_argument("--min-gap-s", type=float, default=None, help="Minimum source gap (s) before clips count as a contiguous run")
+    ap.add_argument("--max-run-s", type=float, default=None, help="Hard-fail threshold for contiguous source runs")
+    ap.add_argument("--forbid-film-audio", action="store_true", help="Fail if film audio items exist on the timeline")
     ap.add_argument("--report-only", action="store_true", help="Print the numbers but always exit 0")
     ap.add_argument("--json", action="store_true", help="Print the full result as JSON")
     args = ap.parse_args(argv)
@@ -191,7 +205,22 @@ def main(argv: list[str] | None = None) -> int:
     luma_samples = _load_luma(args.luma) if args.luma else None
     plan = load_json(args.plan) if args.plan else None
 
-    long_clips, runs, stats = _check_copyright_cuts(spans)
+    policy = _resolve_check_policy(
+        plan=plan,
+        fmt=args.format,
+        warn_clip_s=args.max_clip_s,
+        hard_max_clip_s=args.hard_max_clip_s,
+        min_source_gap_s=args.min_gap_s,
+        max_contiguous_run_s=args.max_run_s,
+        forbid_film_audio=args.forbid_film_audio,
+    )
+    eff_warn = policy["warn_clip_s"] if policy is not None else (args.max_clip_s if args.max_clip_s is not None else MAX_CLIP_S)
+    eff_gap = policy["min_source_gap_s"] if policy is not None else 1.0
+
+    long_clips, runs, stats = _check_copyright_cuts(spans, max_clip_s=eff_warn, min_gap_s=eff_gap)
+    clip_violations, run_violations, audio_violations = _check_policy_violations(
+        spans, long_clips, runs, policy, audio_spans=audio
+    )
     joins = transitions(timeline, proj, {s["item_id"] for s in spans})
     dups = _check_duplicate_clips(spans)
     rewinds = _check_rewinds(spans, cuts)
@@ -199,17 +228,19 @@ def main(argv: list[str] | None = None) -> int:
     allowed_cut_ids = set(plan_drift["allowed_cut_ids"]) if plan_drift else None
     straddles = _check_cut_straddles(spans, cuts, allowed_ids=allowed_cut_ids)
     dark_clips = _check_dark_spans(spans, luma_samples)
-    a_long, a_runs, _ = _check_copyright_cuts(audio)
+    a_long, a_runs, _ = _check_copyright_cuts(audio, max_clip_s=eff_warn, min_gap_s=eff_gap)
     speeds = [s for s in spans if abs(s["speed"] - 1.0) > 1e-6]
-    ok = not dups
+    ok = not dups and not clip_violations and not run_violations and not audio_violations
     if plan_drift is not None:
         ok = ok and not plan_drift["count_mismatch"] and not plan_drift["drifts"] and not straddles
     films = sorted({s["source"] for s in spans + audio})
 
     if args.json:
-        print(json.dumps({"pass": ok, "timeline": str(tl_path), "films": films, "clips": len(spans),
+        print(json.dumps({"pass": ok, "policy": policy, "timeline": str(tl_path), "films": films, "clips": len(spans),
                           "film_audio_clips": len(audio), "stats": stats, "long_clips": long_clips,
-                          "contiguous_runs": runs, "duplicates": dups,
+                          "contiguous_runs": runs, "clip_violations": clip_violations,
+                          "run_violations": run_violations, "audio_violations": audio_violations,
+                          "duplicates": dups,
                           "cut_straddles": straddles, "dark_clips": dark_clips, "plan_drift": plan_drift,
                           "film_audio": {"long": a_long, "runs": a_runs},
                           "transitions": joins,
@@ -232,6 +263,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  HOLD  {c['id']:>5} at {_tc(s['timeline_start'])}: {max(c['src_duration_s'], c['timeline_duration_s']):.2f} s")
     for r in runs + a_runs:
         print(f"  HOLD  {' '.join(r['ids'])}: {r['run_src_s']:.2f} s of near-continuous source")
+    for cv in clip_violations:
+        print(f"  POLICY {cv['id']:>5}: {max(cv['src_duration_s'], cv['timeline_duration_s']):.2f} s > {cv['limit_s']} s")
+    for rv in run_violations:
+        print(f"  RUN   {' '.join(rv['ids'])}: {rv['run_src_s']:.2f} s contiguous > {rv['limit_s']} s")
+    for av in audio_violations:
+        print(f"  AUDIO {av['id']:>5}: {av['reason']}")
     for d in dups:
         print(f"  DUP   {d.get('a_id')} / {d.get('b_id')}: {d['overlap_s']:.2f} s shown twice")
     for st in straddles:
@@ -255,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  NOTE  {len(audio)} film-audio clip(s) on the timeline.")
     verdict = "PASS" if ok else ("REPORT" if args.report_only else "FAIL")
     print(f"{verdict}: {len(dups)} reused interval(s); {len(long_clips) + len(a_long) + len(runs) + len(a_runs)} hold(s) "
-          f"of {MAX_CLIP_S:g} s or more (allowed)")
+          f"of {eff_warn:g} s or more")
     return 0 if ok or args.report_only else 1
 
 

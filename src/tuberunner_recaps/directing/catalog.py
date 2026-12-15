@@ -13,6 +13,7 @@ from typing import Any, Sequence
 
 from tuberunner_recaps.core.frames import _extract_single_frame, _probe_font
 from tuberunner_recaps.core.media import parse_fps, probe_media, run_cmd
+from tuberunner_recaps.core.profiles import ALLOWED_FORMATS, resolve_format_profile
 from tuberunner_recaps.ingest.broll_bank import load_broll_bank
 from tuberunner_recaps.ingest.shots import find_cuts, shot_rows
 
@@ -170,6 +171,7 @@ def index_scenes(
     cuts_path: Path | None = None,
     luma_path: Path | None = None,
     canvas: tuple[int, int] = (1080, 1920),
+    framing: str = "crop",
     min_usable_s: float = 0.45,
     refresh: bool = True,
     write_contact_sheets: bool = True,
@@ -180,7 +182,7 @@ def index_scenes(
     src_h = int(info.get("height") or 0)
     fps = float(parse_fps(info.get("fps_rational") or info.get("fps", 24.0)))
     duration_s = float(info.get("duration_s") or 0.0)
-    crop_x_def = default_crop_x(src_w, src_h, canvas[0], canvas[1])
+    crop_x_def = 0 if framing == "contain" else default_crop_x(src_w, src_h, canvas[0], canvas[1])
 
     all_cuts = _load_cuts_csv(cuts_path) if cuts_path and cuts_path.is_file() else None
     luma_samples = _load_luma_tsv(luma_path) if luma_path and luma_path.is_file() else None
@@ -366,7 +368,13 @@ def main_index_scene(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--out-dir", type=Path, required=True, help="Output directory, e.g. media/directing")
     ap.add_argument("--cuts", type=Path, default=None, help="Optional cuts.csv from watch join")
     ap.add_argument("--luma", type=Path, default=None, help="Optional luma.tsv from watch join")
-    ap.add_argument("--canvas", default="1080x1920", help="Target canvas WxH (default 1080x1920)")
+    ap.add_argument(
+        "--format",
+        choices=ALLOWED_FORMATS,
+        default=None,
+        help="Target format profile (shorts or long-form) used to default canvas and framing",
+    )
+    ap.add_argument("--canvas", default=None, help="Target canvas WxH (defaults to format canvas or 1080x1920)")
     ap.add_argument("--min-usable-s", type=float, default=0.45, help="Minimum usable shot length in seconds")
     ap.add_argument("--no-refresh", action="store_true", help="Do not preserve prior annotations in shots_catalog.tsv")
     ap.add_argument("--no-sheets", action="store_true", help="Skip generating scene_shots_NN.jpg sheets")
@@ -374,7 +382,13 @@ def main_index_scene(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(list(argv) if argv is not None else None)
 
     ranges = parse_ranges(args.ranges)
-    canvas = parse_canvas(args.canvas)
+    profile = resolve_format_profile(fmt=args.format) if args.format else None
+    canvas = (
+        parse_canvas(args.canvas)
+        if args.canvas
+        else (profile.default_canvas if profile is not None else (1080, 1920))
+    )
+    framing = profile.framing if profile is not None else ("contain" if canvas[0] > canvas[1] else "crop")
     report = index_scenes(
         args.video,
         ranges,
@@ -382,6 +396,7 @@ def main_index_scene(argv: Sequence[str] | None = None) -> int:
         cuts_path=args.cuts,
         luma_path=args.luma,
         canvas=canvas,
+        framing=framing,
         min_usable_s=args.min_usable_s,
         refresh=not args.no_refresh,
         write_contact_sheets=not args.no_sheets,

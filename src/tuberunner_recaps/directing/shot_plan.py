@@ -8,8 +8,18 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
-from tuberunner_recaps.checks.clip_checks import _check_duplicate_clips, _check_rewinds, _load_cuts
+from tuberunner_recaps.checks.clip_checks import (
+    _check_copyright_cuts,
+    _check_duplicate_clips,
+    _check_rewinds,
+    _load_cuts,
+)
 from tuberunner_recaps.core.media import load_json
+from tuberunner_recaps.core.profiles import (
+    ALLOWED_FORMATS,
+    ALLOWED_FRAMINGS,
+    resolve_format_profile,
+)
 from tuberunner_recaps.directing.catalog import _load_luma_tsv, default_crop_x
 from tuberunner_recaps.ingest.broll_bank import load_broll_bank
 
@@ -37,10 +47,23 @@ def normalize_clause_crop(
     source_height: int,
     canvas_width: int,
     canvas_height: int,
+    framing: str = "crop",
 ) -> tuple[int, int, int, int]:
     """Return (crop_x, crop_y, crop_w, crop_h), filling defaults when omitted."""
     if source_width <= 0 or source_height <= 0 or canvas_width <= 0 or canvas_height <= 0:
         raise ValueError("Source and canvas dimensions must be positive")
+
+    effective_framing = str(clause.get("framing") or framing).strip().lower()
+    if (
+        effective_framing == "contain"
+        and clause.get("crop_w") is None
+        and clause.get("crop_h") is None
+    ):
+        crop_w = source_width
+        crop_h = source_height
+        crop_x = int(clause["crop_x"]) if clause.get("crop_x") is not None else 0
+        crop_y = int(clause["crop_y"]) if clause.get("crop_y") is not None else 0
+        return crop_x, crop_y, crop_w, crop_h
 
     src_ratio = source_width / source_height
     dst_ratio = canvas_width / canvas_height
@@ -77,9 +100,13 @@ def load_shot_plan(path: str | Path) -> dict[str, Any]:
     plan = load_json(path)
     if not isinstance(plan, dict):
         raise ValueError("shot_plan.json must be a JSON object")
+    profile = resolve_format_profile(plan)
     canvas = plan.get("canvas") or {}
-    cw = int(canvas.get("width") or 1080)
-    ch = int(canvas.get("height") or 1920)
+    default_cw, default_ch = (
+        profile.default_canvas if plan.get("format") else (1080, 1920)
+    )
+    cw = int(canvas.get("width") or default_cw)
+    ch = int(canvas.get("height") or default_ch)
     sw = int(plan.get("source_width") or 0)
     sh = int(plan.get("source_height") or 0)
     if sw > 0 and sh > 0:
@@ -87,7 +114,12 @@ def load_shot_plan(path: str | Path) -> dict[str, Any]:
             if clause.get("rewrite_needed"):
                 continue
             cx, cy, c_w, c_h = normalize_clause_crop(
-                clause, source_width=sw, source_height=sh, canvas_width=cw, canvas_height=ch
+                clause,
+                source_width=sw,
+                source_height=sh,
+                canvas_width=cw,
+                canvas_height=ch,
+                framing=profile.framing,
             )
             clause.setdefault("crop_x", cx)
             clause.setdefault("crop_y", cy)
@@ -102,6 +134,7 @@ def validate_shot_plan(
     cuts: Sequence[float] | None = None,
     luma_samples: Sequence[tuple[float, float]] | None = None,
     broll_rows: Sequence[dict[str, str]] | None = None,
+    fmt: str | None = None,
     cut_edge_s: float = 0.04,
     dark_luma: float = 25.0,
     strict_rewinds: bool = False,
@@ -110,6 +143,8 @@ def validate_shot_plan(
     rewrite_blockers: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
+
+    profile = resolve_format_profile(plan, fmt=fmt)
 
     canvas = plan.get("canvas") or {}
     cw = int(canvas.get("width") or 0)
@@ -193,6 +228,39 @@ def validate_shot_plan(
                 }
             )
 
+        if mode == "film-dialogue-clip":
+            if not (profile.allow_film_dialogue or cl.get("allow_film_dialogue")):
+                errors.append(
+                    {
+                        "code": "FILM_AUDIO_DISALLOWED",
+                        "clause_id": cid,
+                        "format": profile.format,
+                        "message": "Raw film dialogue is disallowed by active format/copyright profile",
+                    }
+                )
+            elif not cl.get("allow_long_hold") and max(s_out - s_in, tl_dur) > profile.max_dialogue_clip_s:
+                errors.append(
+                    {
+                        "code": "DIALOGUE_CLIP_TOO_LONG",
+                        "clause_id": cid,
+                        "duration_s": round(max(s_out - s_in, tl_dur), 3),
+                        "limit_s": profile.max_dialogue_clip_s,
+                    }
+                )
+        if (
+            profile.hard_max_clip_s is not None
+            and not cl.get("allow_long_hold")
+            and max(s_out - s_in, tl_dur) > profile.hard_max_clip_s
+        ):
+            errors.append(
+                {
+                    "code": "CLIP_TOO_LONG",
+                    "clause_id": cid,
+                    "duration_s": round(max(s_out - s_in, tl_dur), 3),
+                    "limit_s": profile.hard_max_clip_s,
+                }
+            )
+
         if cut_list and not cl.get("allow_internal_cut"):
             internal = [c for c in cut_list if s_in + cut_edge_s < c < s_out - cut_edge_s]
             if internal:
@@ -238,9 +306,17 @@ def validate_shot_plan(
                     }
                 )
 
-        if sw > 0 and sh > 0 and cw > 0 and ch > 0:
+        effective_framing = str(cl.get("framing") or profile.framing).strip().lower()
+        if effective_framing not in ALLOWED_FRAMINGS:
+            errors.append({"code": "INVALID_FRAMING", "clause_id": cid, "framing": effective_framing})
+        elif sw > 0 and sh > 0 and cw > 0 and ch > 0:
             cx, cy, c_w, c_h = normalize_clause_crop(
-                cl, source_width=sw, source_height=sh, canvas_width=cw, canvas_height=ch
+                cl,
+                source_width=sw,
+                source_height=sh,
+                canvas_width=cw,
+                canvas_height=ch,
+                framing=effective_framing,
             )
             if cx < 0 or cy < 0 or c_w <= 0 or c_h <= 0 or cx + c_w > sw or cy + c_h > sh:
                 errors.append(
@@ -251,7 +327,7 @@ def validate_shot_plan(
                         "source": [sw, sh],
                     }
                 )
-            else:
+            elif effective_framing == "crop":
                 crop_ratio = c_w / c_h
                 dst_ratio = cw / ch
                 if abs(crop_ratio - dst_ratio) / dst_ratio > 0.03:
@@ -277,6 +353,25 @@ def validate_shot_plan(
 
     for d in _check_duplicate_clips(spans):
         errors.append({"code": "DUP", **d})
+
+    long_clips, contiguous_runs, _ = _check_copyright_cuts(
+        spans, max_clip_s=profile.warn_clip_s, min_gap_s=profile.min_source_gap_s
+    )
+    if profile.max_contiguous_run_s is not None:
+        for run in contiguous_runs:
+            if max(run["run_src_s"], run["run_timeline_s"]) > profile.max_contiguous_run_s:
+                errors.append(
+                    {
+                        "code": "CONTIGUOUS_RUN_TOO_LONG",
+                        **run,
+                        "limit_s": profile.max_contiguous_run_s,
+                        "min_gap_s": profile.min_source_gap_s,
+                    }
+                )
+    for hc in long_clips:
+        dur_val = max(hc["src_duration_s"], hc["timeline_duration_s"])
+        if profile.hard_max_clip_s is None or dur_val <= profile.hard_max_clip_s:
+            warnings.append({"code": "HOLD", **hc, "warn_limit_s": profile.warn_clip_s})
 
     for rw in _check_rewinds(spans, cut_list or None):
         item = {"code": "REWIND", **rw}
@@ -310,6 +405,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--cuts", type=Path, default=None, help="Optional cuts.csv or cuts.json")
     ap.add_argument("--luma", type=Path, default=None, help="Optional luma.tsv")
     ap.add_argument("--broll", type=Path, default=None, help="Optional broll_bank.tsv")
+    ap.add_argument(
+        "--format",
+        choices=ALLOWED_FORMATS,
+        default=None,
+        help="Override target format profile (shorts or long-form)",
+    )
     ap.add_argument("--strict-rewinds", action="store_true", help="Treat REWIND warnings as errors")
     ap.add_argument("--json", action="store_true", help="Emit JSON output")
     args = ap.parse_args(list(argv) if argv is not None else None)
@@ -324,6 +425,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         cuts=cuts,
         luma_samples=luma_samples,
         broll_rows=broll_rows,
+        fmt=args.format,
         strict_rewinds=args.strict_rewinds,
     )
     if args.json:

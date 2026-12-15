@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from tuberunner_recaps.core.frames import _extract_single_frame, _probe_font
 from tuberunner_recaps.core.media import save_json
+from tuberunner_recaps.core.profiles import resolve_format_profile
 from tuberunner_recaps.directing.shot_plan import load_shot_plan, normalize_clause_crop
 
 __all__ = ["render_storyboard"]
@@ -42,9 +43,13 @@ def render_storyboard(
     if not video.is_file():
         raise FileNotFoundError(f"Source video not found for storyboard: {video}")
 
+    profile = resolve_format_profile(plan)
     canvas = plan.get("canvas") or {}
-    cw = int(canvas.get("width") or 1080)
-    ch = int(canvas.get("height") or 1920)
+    default_cw, default_ch = (
+        profile.default_canvas if plan.get("format") else (1080, 1920)
+    )
+    cw = int(canvas.get("width") or default_cw)
+    ch = int(canvas.get("height") or default_ch)
     sw = int(plan.get("source_width") or 0)
     sh = int(plan.get("source_height") or 0)
 
@@ -74,7 +79,7 @@ def render_storyboard(
         page_img = Image.new("RGB", (page_w, page_h), color=(18, 20, 24))
         draw = ImageDraw.Draw(page_img)
 
-        jobs: list[tuple[int, int, str, float, tuple[int, int, int, int] | None]] = []
+        jobs: list[tuple[int, int, str, float, tuple[int, int, int, int] | None, str]] = []
         for r_idx, cl in enumerate(batch):
             s_in = float(cl["src_in"])
             s_out = float(cl["src_out"])
@@ -84,28 +89,43 @@ def render_storyboard(
                 ("MID", 0.5 * (s_in + s_out)),
                 ("OUT", max(s_in, s_out - margin)),
             )
+            effective_framing = str(cl.get("framing") or profile.framing).strip().lower()
             crop_box: tuple[int, int, int, int] | None = None
             if sw > 0 and sh > 0:
                 crop_box = normalize_clause_crop(
-                    cl, source_width=sw, source_height=sh, canvas_width=cw, canvas_height=ch
+                    cl,
+                    source_width=sw,
+                    source_height=sh,
+                    canvas_width=cw,
+                    canvas_height=ch,
+                    framing=effective_framing,
                 )
             for t_idx, (badge, t_val) in enumerate(times):
-                jobs.append((r_idx, t_idx, badge, t_val, crop_box))
+                jobs.append((r_idx, t_idx, badge, t_val, crop_box, effective_framing))
 
         with tempfile.TemporaryDirectory(prefix="storyboard_") as tmp:
             tmp_dir = Path(tmp)
 
-            def _extract_job(job: tuple[int, int, str, float, tuple[int, int, int, int] | None]) -> None:
-                r_idx, t_idx, _badge, t_val, crop_box = job
+            def _extract_job(job: tuple[int, int, str, float, tuple[int, int, int, int] | None, str]) -> None:
+                r_idx, t_idx, _badge, t_val, crop_box, eff_framing = job
                 out_f = tmp_dir / f"r{r_idx:03d}_t{t_idx}.jpg"
-                _extract_single_frame(
-                    video,
-                    t_val,
-                    out_f,
-                    width=thumb_w,
-                    height=thumb_height,
-                    crop=crop_box,
-                )
+                if eff_framing == "contain":
+                    _extract_single_frame(
+                        video,
+                        t_val,
+                        out_f,
+                        width=thumb_w,
+                        crop=crop_box,
+                    )
+                else:
+                    _extract_single_frame(
+                        video,
+                        t_val,
+                        out_f,
+                        width=thumb_w,
+                        height=thumb_height,
+                        crop=crop_box,
+                    )
 
             with ThreadPoolExecutor(4) as pool:
                 list(pool.map(_extract_job, jobs))
@@ -116,13 +136,24 @@ def render_storyboard(
 
                 for t_idx in range(3):
                     job = next(j for j in jobs if j[0] == r_idx and j[1] == t_idx)
-                    badge, t_val = job[2], job[3]
+                    badge, t_val, eff_framing = job[2], job[3], job[5]
                     frame_path = tmp_dir / f"r{r_idx:03d}_t{t_idx}.jpg"
                     tx = pad + 4 + t_idx * (thumb_w + gap)
                     ty = y0 + 6
                     if frame_path.is_file():
                         with Image.open(frame_path) as im:
-                            tile = im.convert("RGB").resize((thumb_w, thumb_height))
+                            rgb = im.convert("RGB")
+                            if cl.get("desaturate"):
+                                rgb = rgb.convert("L").convert("RGB")
+                            if eff_framing == "contain":
+                                scale = min(thumb_w / max(1, rgb.width), thumb_height / max(1, rgb.height))
+                                nw = max(1, round(rgb.width * scale))
+                                nh = max(1, round(rgb.height * scale))
+                                resized = rgb.resize((nw, nh))
+                                tile = Image.new("RGB", (thumb_w, thumb_height), (0, 0, 0))
+                                tile.paste(resized, ((thumb_w - nw) // 2, (thumb_height - nh) // 2))
+                            else:
+                                tile = rgb.resize((thumb_w, thumb_height))
                         page_img.paste(tile, (tx, ty))
                     badge_txt = f"{badge} {t_val:.1f}s"
                     draw.rectangle((tx + 2, ty + 2, tx + 88, ty + 20), fill=(0, 0, 0))
@@ -136,7 +167,8 @@ def render_storyboard(
                 mode = str(cl.get("mode") or "")
                 ref = str(cl.get("shot_ref") or "")
                 crop_x = cl.get("crop_x", 0)
-                header_line = f"{cid} | {tl_s:.2f}-{tl_e:.2f}s | {mode} | {ref} | crop x={crop_x}"
+                bw_tag = " | B&W" if cl.get("desaturate") else ""
+                header_line = f"{cid} | {tl_s:.2f}-{tl_e:.2f}s | {mode} | {ref} | crop x={crop_x}{bw_tag}"
                 draw.text((text_x, text_y), header_line, fill=(130, 200, 255), font=font_title)
                 text_y += 24
 

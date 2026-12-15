@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from tuberunner_recaps.core.media import load_json, timeline_video_spans
+from tuberunner_recaps.core.profiles import ALLOWED_FORMATS, FormatProfile, resolve_format_profile
 
 __all__ = [
     "MAX_CLIP_S",
@@ -19,9 +20,11 @@ __all__ = [
     "_check_dark_spans",
     "_check_duplicate_clips",
     "_check_plan_drift",
+    "_check_policy_violations",
     "_check_rewinds",
     "_load_cuts",
     "_load_luma",
+    "_resolve_check_policy",
     "check_timeline_clips",
     "main",
 ]
@@ -255,7 +258,8 @@ def _check_plan_drift(
 ) -> dict[str, Any]:
     """Compare placed timeline spans against shot_plan.json clauses."""
     all_clauses = [c for c in (plan.get("clauses") or ()) if not c.get("rewrite_needed")]
-    hook_end = float(plan.get("hook_end_s") if plan.get("hook_end_s") is not None else 15.0)
+    profile = resolve_format_profile(plan)
+    hook_end = float(plan.get("hook_end_s") if plan.get("hook_end_s") is not None else profile.hook_end_s)
     hook_clauses = [c for c in all_clauses if float(c.get("timeline_start", 0.0)) < hook_end - 1e-6]
 
     if scope == "hook" or (scope == "auto" and len(spans) == len(hook_clauses) and len(hook_clauses) < len(all_clauses)):
@@ -301,18 +305,153 @@ def _check_plan_drift(
     }
 
 
+def _resolve_check_policy(
+    *,
+    plan: dict[str, Any] | None = None,
+    fmt: str | None = None,
+    warn_clip_s: float | None = None,
+    hard_max_clip_s: float | None = None,
+    min_source_gap_s: float | None = None,
+    max_contiguous_run_s: float | None = None,
+    forbid_film_audio: bool = False,
+) -> dict[str, Any] | None:
+    """Resolve active copyright-policy thresholds when format, plan, or hard-limit flags are active."""
+    has_explicit_hard = any(
+        val is not None for val in (hard_max_clip_s, min_source_gap_s, max_contiguous_run_s)
+    ) or forbid_film_audio
+    if plan is None and fmt is None and not has_explicit_hard:
+        return None
+    profile: FormatProfile | None = (
+        resolve_format_profile(plan, fmt=fmt) if (plan is not None or fmt is not None) else None
+    )
+    eff_warn = (
+        warn_clip_s
+        if warn_clip_s is not None
+        else (profile.warn_clip_s if profile is not None else MAX_CLIP_S)
+    )
+    eff_hard = (
+        hard_max_clip_s
+        if hard_max_clip_s is not None
+        else (profile.hard_max_clip_s if profile is not None else None)
+    )
+    eff_gap = (
+        min_source_gap_s
+        if min_source_gap_s is not None
+        else (profile.min_source_gap_s if profile is not None else 1.0)
+    )
+    eff_run = (
+        max_contiguous_run_s
+        if max_contiguous_run_s is not None
+        else (profile.max_contiguous_run_s if profile is not None else None)
+    )
+    allow_audio = (
+        False
+        if forbid_film_audio
+        else (profile.allow_film_dialogue if profile is not None else True)
+    )
+    return {
+        "format": profile.format if profile is not None else "custom",
+        "warn_clip_s": eff_warn,
+        "hard_max_clip_s": eff_hard,
+        "min_source_gap_s": eff_gap,
+        "max_contiguous_run_s": eff_run,
+        "allow_film_dialogue": allow_audio,
+    }
+
+
+def _check_policy_violations(
+    spans: Sequence[dict[str, Any]],
+    long_clips: Sequence[dict[str, Any]],
+    contiguous_runs: Sequence[dict[str, Any]],
+    policy: dict[str, Any] | None,
+    *,
+    audio_spans: Sequence[dict[str, Any]] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Evaluate hard clip holds, contiguous source runs, and disallowed film audio."""
+    if policy is None:
+        return [], [], []
+    hard_lim = policy["hard_max_clip_s"]
+    run_lim = policy["max_contiguous_run_s"]
+    allow_audio = policy["allow_film_dialogue"]
+
+    clip_violations: list[dict[str, Any]] = []
+    if hard_lim is not None:
+        by_id = {str(s.get("id", "")): s for s in spans}
+        for c in long_clips:
+            dur = max(float(c["src_duration_s"]), float(c["timeline_duration_s"]))
+            clip_obj = (by_id.get(c["id"]) or {}).get("clip") or {}
+            if not clip_obj.get("allow_long_hold") and dur > hard_lim:
+                clip_violations.append({**c, "limit_s": hard_lim})
+
+    run_violations: list[dict[str, Any]] = []
+    if run_lim is not None:
+        for r in contiguous_runs:
+            dur = max(float(r["run_src_s"]), float(r["run_timeline_s"]))
+            if dur > run_lim:
+                run_violations.append({**r, "limit_s": run_lim, "min_gap_s": policy["min_source_gap_s"]})
+
+    audio_violations: list[dict[str, Any]] = []
+    if not allow_audio:
+        if audio_spans:
+            for a in audio_spans:
+                audio_violations.append(
+                    {
+                        "id": str(a.get("id", "")),
+                        "source": str(a.get("source", "")),
+                        "duration_s": round(float(a.get("duration", 0.0)), 3),
+                        "reason": "film-audio item disallowed by format profile",
+                    }
+                )
+        for s in spans:
+            clip_obj = s.get("clip") or {}
+            if clip_obj.get("allow_film_dialogue"):
+                continue
+            if clip_obj.get("mode") == "film-dialogue-clip" or str(clip_obj.get("audio", "")).lower() == "keep":
+                audio_violations.append(
+                    {
+                        "id": str(s.get("id", "")),
+                        "source": str(s.get("source", "")),
+                        "duration_s": round(float(s.get("duration", 0.0)), 3),
+                        "reason": "raw film audio disallowed by format profile",
+                    }
+                )
+
+    return clip_violations, run_violations, audio_violations
+
+
 def check_timeline_clips(
     timeline: dict[str, Any],
     *,
     cuts: Sequence[float] | None = None,
     luma_samples: Sequence[tuple[float, float]] | None = None,
     plan: dict[str, Any] | None = None,
+    fmt: str | None = None,
     max_drift_s: float = 0.12,
-    max_clip_s: float = MAX_CLIP_S,
+    max_clip_s: float | None = None,
+    hard_max_clip_s: float | None = None,
+    min_source_gap_s: float | None = None,
+    max_contiguous_run_s: float | None = None,
+    forbid_film_audio: bool = False,
 ) -> dict[str, Any]:
-    """Run duplicate, hold, rewind, straddle, darkness, and optional plan-drift checks on timeline.json."""
+    """Run duplicate, hold, rewind, straddle, darkness, plan-drift, and copyright-policy checks on timeline.json."""
     spans, total_duration = timeline_video_spans(timeline)
-    long_clips, contiguous_runs, stats = _check_copyright_cuts(spans, max_clip_s=max_clip_s)
+    policy = _resolve_check_policy(
+        plan=plan,
+        fmt=fmt,
+        warn_clip_s=max_clip_s,
+        hard_max_clip_s=hard_max_clip_s,
+        min_source_gap_s=min_source_gap_s,
+        max_contiguous_run_s=max_contiguous_run_s,
+        forbid_film_audio=forbid_film_audio,
+    )
+    eff_warn = policy["warn_clip_s"] if policy is not None else (max_clip_s if max_clip_s is not None else MAX_CLIP_S)
+    eff_gap = policy["min_source_gap_s"] if policy is not None else 1.0
+    long_clips, contiguous_runs, stats = _check_copyright_cuts(
+        spans, max_clip_s=eff_warn, min_gap_s=eff_gap
+    )
+    clip_violations, run_violations, audio_violations = _check_policy_violations(
+        spans, long_clips, contiguous_runs, policy
+    )
     duplicates = _check_duplicate_clips(spans)
     rewinds = _check_rewinds(spans, cuts)
     plan_drift = _check_plan_drift(spans, plan, max_drift_s=max_drift_s) if plan is not None else None
@@ -320,17 +459,21 @@ def check_timeline_clips(
     straddles = _check_cut_straddles(spans, cuts, allowed_ids=allowed_cut_ids)
     dark_clips = _check_dark_spans(spans, luma_samples)
 
-    ok = not duplicates
+    ok = not duplicates and not clip_violations and not run_violations and not audio_violations
     if plan_drift is not None:
         ok = ok and not plan_drift["count_mismatch"] and not plan_drift["drifts"] and not straddles
 
     return {
         "pass": ok,
+        "policy": policy,
         "clip_count": len(spans),
         "total_duration_s": total_duration,
         "stats": stats,
         "long_clips": long_clips,
         "contiguous_runs": contiguous_runs,
+        "clip_violations": clip_violations,
+        "run_violations": run_violations,
+        "audio_violations": audio_violations,
         "duplicates": duplicates,
         "possible_rewinds": rewinds,
         "cut_straddles": straddles,
@@ -348,8 +491,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--cuts", type=Path, default=None, help="Shot-cut times (cuts.csv or JSON)")
     ap.add_argument("--luma", type=Path, default=None, help="Keyframe luma.tsv from watch join")
     ap.add_argument("--plan", type=Path, default=None, help="Optional shot_plan.json to verify VO/timeline sync drift")
+    ap.add_argument(
+        "--format",
+        choices=ALLOWED_FORMATS,
+        default=None,
+        help="Format copyright profile (shorts or long-form)",
+    )
     ap.add_argument("--max-drift-s", type=float, default=0.12, help="Allowed timeline/source drift in seconds")
-    ap.add_argument("--max-clip-s", type=float, default=MAX_CLIP_S, help="Hold threshold in seconds (default 2.0)")
+    ap.add_argument("--max-clip-s", type=float, default=None, help="Hold warning threshold in seconds")
+    ap.add_argument("--hard-max-clip-s", type=float, default=None, help="Hard-fail threshold for single clip duration")
+    ap.add_argument("--min-gap-s", type=float, default=None, help="Minimum source gap (s) before clips count as a contiguous run")
+    ap.add_argument("--max-run-s", type=float, default=None, help="Hard-fail threshold for contiguous source runs")
+    ap.add_argument("--forbid-film-audio", action="store_true", help="Fail if raw film audio is kept on the timeline")
     ap.add_argument("--report-only", action="store_true", help="Exit 0 even if errors are found")
     ap.add_argument("--json", action="store_true", help="Emit JSON output")
     args = ap.parse_args(list(argv) if argv is not None else None)
@@ -363,8 +516,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         cuts=cuts,
         luma_samples=luma_samples,
         plan=plan,
+        fmt=args.format,
         max_drift_s=args.max_drift_s,
         max_clip_s=args.max_clip_s,
+        hard_max_clip_s=args.hard_max_clip_s,
+        min_source_gap_s=args.min_gap_s,
+        max_contiguous_run_s=args.max_run_s,
+        forbid_film_audio=args.forbid_film_audio,
     )
 
     if args.json:
@@ -376,6 +534,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"  HOLD     {c['id']:>5}: {max(c['src_duration_s'], c['timeline_duration_s']):.2f}s")
     for r in report["contiguous_runs"]:
         print(f"  HOLD     {' '.join(r['ids'])}: {r['run_src_s']:.2f}s contiguous source")
+    for cv in report["clip_violations"]:
+        print(f"  POLICY   {cv['id']:>5}: {max(cv['src_duration_s'], cv['timeline_duration_s']):.2f}s > {cv['limit_s']}s")
+    for rv in report["run_violations"]:
+        print(f"  RUN      {' '.join(rv['ids'])}: {rv['run_src_s']:.2f}s contiguous > {rv['limit_s']}s")
+    for av in report["audio_violations"]:
+        print(f"  AUDIO    {av['id']:>5}: {av['reason']}")
     for d in report["duplicates"]:
         print(f"  DUP      {d['a_id']} / {d['b_id']}: {d['overlap_s']:.2f}s shown twice")
     for st in report["cut_straddles"]:
@@ -396,7 +560,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     verdict = "PASS" if report["pass"] else ("REPORT" if args.report_only else "FAIL")
     holds = len(report["long_clips"]) + len(report["contiguous_runs"])
-    print(f"{verdict}: {len(report['duplicates'])} duplicate(s), {holds} hold(s) >= {args.max_clip_s:g}s")
+    warn_lim = report["stats"]["max_clip_limit_s"]
+    print(f"{verdict}: {len(report['duplicates'])} duplicate(s), {holds} hold(s) >= {warn_lim:g}s")
     return 0 if report["pass"] or args.report_only else 1
 
 
