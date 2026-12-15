@@ -1,4 +1,4 @@
-# Descriptions and Tags
+# Thumbnails (Long-Form Movie Recaps)
 
 ## Corpus
 
@@ -9,7 +9,8 @@
 
 ## Measured Ranges
 
-- Not yet measured.
+- Aspect ratio: `16:9` (`1280x720`).
+- Composition, focal subject count, text overlay presence, brightness, and color contrast: not yet measured.
 
 ## Patterns
 

@@ -1,4 +1,4 @@
-# Visual Editing and Pacing
+# Descriptions and Tags (Long-Form Movie Recaps)
 
 ## Corpus
 
@@ -9,7 +9,7 @@
 
 ## Measured Ranges
 
-- Not yet measured.
+- Description length, premise/synopsis structure, timestamps/chapters, and tag budget: not yet measured.
 
 ## Patterns
 

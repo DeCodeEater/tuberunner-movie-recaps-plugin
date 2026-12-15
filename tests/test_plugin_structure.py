@@ -25,7 +25,8 @@ EXPECTED_SKILLS = {
     "movie-splitter",
     "movie-recap-ingest",
     "movie-recap-directing",
-    "movie-recaps-playbook",
+    "movie-recaps-shorts",
+    "movie-recaps-long-form",
 }
 EXPECTED_AGENTS = ["footage-watcher.md", "shot-director.md"]
 EXPECTED_ADRS = [
@@ -97,14 +98,31 @@ def test_rules_skills_agents_respect_antigravity_limits() -> None:
 
 
 def test_playbook_template_and_architecture_docs_present() -> None:
-    pb = REPO_ROOT / "skills" / "movie-recaps-playbook"
-    assert (pb / "playbook.yaml").is_file()
-    for area in ("titles", "thumbnails", "description-tags", "scripts", "visual-editing", "audio-bgm"):
-        assert (pb / "references" / f"{area}.md").is_file()
+    for slug, expected_fmt in (
+        ("movie-recaps-shorts", "shorts"),
+        ("movie-recaps-long-form", "long-form"),
+    ):
+        pb = REPO_ROOT / "skills" / slug
+        assert (pb / "playbook.yaml").is_file()
+        pb_meta = yaml.safe_load((pb / "playbook.yaml").read_text(encoding="utf-8"))
+        assert pb_meta["slug"] == slug
+        assert pb_meta["format"] == expected_fmt
+        for area in ("titles", "thumbnails", "description-tags", "scripts", "visual-editing", "audio-bgm"):
+            assert (pb / "references" / f"{area}.md").is_file()
 
     arch_dir = REPO_ROOT / "docs" / "architecture"
     for doc_name in EXPECTED_ADRS:
         assert (arch_dir / doc_name).is_file()
+
+
+def test_no_emoji_characters_in_plugin_files() -> None:
+    emoji_re = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]+")
+    for folder in ("agents", "rules", "skills", "src", "docs"):
+        for path in (REPO_ROOT / folder).rglob("*"):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            assert not emoji_re.search(text), f"Found emoji/dingbat in {path}"
 
 
 def test_no_personal_channel_leftovers() -> None:

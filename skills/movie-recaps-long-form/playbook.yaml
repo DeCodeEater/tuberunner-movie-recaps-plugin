@@ -1,7 +1,7 @@
 schema_version: 1
-slug: movie-recaps-playbook
+slug: movie-recaps-long-form
 niche: movie-recaps
-format: both
+format: long-form
 areas:
 - titles
 - thumbnails
