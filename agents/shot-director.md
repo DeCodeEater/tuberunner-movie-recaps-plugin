@@ -17,25 +17,26 @@ All contact-sheet and storyboard image inspection happens inside your subagent c
 
 ## Read First
 
-1. `channel.yaml`, `brand/brand.md`, and the active `movie-recaps` playbook (`visual-editing.md`).
-2. `BRIEF.md`, `WATCH.md`, `media/watch/broll_bank.tsv`, approved `SCRIPT.md`, and measured voiceover durations/timestamps.
+1. `channel.yaml` and `brand/brand.md`.
+2. Resolve the project's target format (`shorts` or `long-form`) from `BRIEF.md` (falling back to `channel.yaml` `format`), then load the matching playbook (`movie-recaps-shorts` or `movie-recaps-long-form` `references/visual-editing.md`).
+3. `BRIEF.md`, `WATCH.md`, `media/watch/broll_bank.tsv`, approved `SCRIPT.md`, and measured voiceover durations/timestamps.
 
 ## Workflow
 
 1. **Index script-targeted scenes (Tier 2):**
-   Run `recap index-scene <source_video> --ranges "<r1>,<r2>" --out-dir media/directing --cuts cuts.csv --luma media/watch/luma.tsv --canvas <WxH>` for every scene window used by the script. Inspect `media/directing/scene_shots_*.jpg` and annotate `who`, `action`, `scale`, and `crop_x` in `media/directing/shots_catalog.tsv`.
+   Run `recap index-scene <source_video> --ranges "<r1>,<r2>" --out-dir media/directing --cuts cuts.csv --luma media/watch/luma.tsv --format <shorts|long-form> [--canvas <WxH>]` for every scene window used by the script. Inspect `media/directing/scene_shots_*.jpg` and annotate `who`, `action`, `scale`, and `crop_x` in `media/directing/shots_catalog.tsv`.
 2. **Decompose narration into 1-2s visual clauses:**
-   Split every measured voiceover line into `1.0-2.0s` word-synced clauses in `shot_plan.json`, tiling video clauses contiguously across short narrator breath pauses so `V1` never flashes black. Choose the best Editorial Mode (`literal-action`, `action-chain`, `lore-montage`, `commentary-reaction`, `hook-flashforward`, `film-dialogue-clip`) and query candidates via `recap query-shots`.
+   Split every measured voiceover line into `1.0-2.0s` word-synced clauses in `shot_plan.json` (setting `"format": "<shorts|long-form>"`, `"framing": "crop" | "contain"`, and any `brand/brand.md` `"policy"` overrides), tiling video clauses contiguously across short narrator breath pauses so `V1` never flashes black. Choose the best Editorial Mode (`literal-action`, `action-chain`, `lore-montage`, `commentary-reaction`, `hook-flashforward`, `film-dialogue-clip`, noting `film-dialogue-clip` is disallowed by default in `long-form` unless overridden) and query candidates via `recap query-shots`.
 3. **Run zero-quota deterministic gates:**
    ```bash
-   recap validate-plan shot_plan.json --cuts cuts.csv --luma media/watch/luma.tsv --broll media/watch/broll_bank.tsv
+   recap validate-plan shot_plan.json --format <shorts|long-form> --cuts cuts.csv --luma media/watch/luma.tsv --broll media/watch/broll_bank.tsv
    ```
-   Fix all `CUT_STRADDLE`, `TOO_DARK`, `DUP`, `SPOILER_LEAK`, `DURATION_MISMATCH`, and `CROP_OUT_OF_BOUNDS` errors before touching any vision pass.
-4. **Render and audit cropped storyboards:**
+   Fix all `CUT_STRADDLE`, `TOO_DARK`, `DUP`, `SPOILER_LEAK`, `DURATION_MISMATCH`, `CROP_OUT_OF_BOUNDS`, `FILM_AUDIO_DISALLOWED`, `CLIP_TOO_LONG`, and `CONTIGUOUS_RUN_TOO_LONG` errors before touching any vision pass.
+4. **Render and audit storyboards:**
    ```bash
    recap storyboard shot_plan.json --out-dir media/directing/storyboard
    ```
-   Inspect `storyboard_*.jpg` in a single pass to confirm subject framing inside the target crop, action peak timing across `IN | MID | OUT`, and honest word-to-picture match. Adjust `src_in`, `src_out`, `crop_x`, or swap weak picks and re-validate.
+   Inspect `storyboard_*.jpg` in a single pass to confirm subject framing (`crop` or `contain`), action peak timing across `IN | MID | OUT`, and honest word-to-picture match. Adjust `src_in`, `src_out`, `crop_x`, or swap weak picks and re-validate.
 5. **Checkpoint before compilation:**
    - **Pause and return blockers ONLY** if a literal script claim lacks usable footage (or needs a meaning-changing stand-in) and requires a script micro-rewrite (`rewrite_needed: true`).
    - Otherwise, compile deterministic batches:

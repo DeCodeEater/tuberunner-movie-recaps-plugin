@@ -13,13 +13,13 @@ All tools run from any workspace via `recap ...` (requires `ffmpeg` / `ffprobe` 
 
 | Command | Purpose |
 |---|---|
-| `recap index-scene <film> --ranges "<r1>,<r2>" --out-dir media/directing` | Index individual shots (`shots_catalog.tsv` + `scene_shots_NN.jpg`) only for script-targeted scenes. |
+| `recap index-scene <film> --ranges "<r1>,<r2>" --out-dir media/directing [--format shorts\|long-form]` | Index individual shots (`shots_catalog.tsv` + `scene_shots_NN.jpg`) only for script-targeted scenes. |
 | `recap query-shots [--catalog ...] [--broll ...]` | Search Tier-2 scene shots and Tier-1 B-roll by keyword, character, category, scale, duration, and spoiler ceiling. |
-| `recap validate-plan <shot_plan.json> [--cuts cuts.csv] [--luma luma.tsv] [--broll broll_bank.tsv]` | Zero-quota gates: `CUT_STRADDLE`, `TOO_DARK`, `DUP`, `SPOILER_LEAK`, `DURATION_MISMATCH`, `CROP_OUT_OF_BOUNDS`, and `REWRITE_BLOCKER`. |
-| `recap storyboard <shot_plan.json> --out-dir media/directing/storyboard` | Render cropped `IN \| MID \| OUT` JPEGs with printed spoken words for one-shot vision review. |
+| `recap validate-plan <shot_plan.json> [--format shorts\|long-form] [--cuts cuts.csv] [--luma luma.tsv] [--broll broll_bank.tsv]` | Zero-quota gates: `CUT_STRADDLE`, `TOO_DARK`, `DUP`, `SPOILER_LEAK`, `DURATION_MISMATCH`, `CROP_OUT_OF_BOUNDS`, `CLIP_TOO_LONG`, `CONTIGUOUS_RUN_TOO_LONG`, `FILM_AUDIO_DISALLOWED`, and `REWRITE_BLOCKER`. |
+| `recap storyboard <shot_plan.json> --out-dir media/directing/storyboard` | Render `IN \| MID \| OUT` JPEGs (cropped for `crop`, letterboxed for `contain`) with printed spoken words for one-shot vision review. |
 | `recap compile-plan <shot_plan.json> --out-dir media/directing/compiled --scope hook\|remaining\|full` | Deterministically compile ChatCut `edit_item` batch JSON and Schema v3 `timeline.json`. |
-| `recap chatcut-check <projectId> [--plan shot_plan.json] [--cuts cuts.csv] [--luma luma.tsv]` | Check ChatCut timelines for `DUP`, `HOLD`, `REWIND?`, `STRADDLE`, `DARK`, and VO `DRIFT`. |
-| `recap check-clips <timeline.json> [--plan shot_plan.json] [--cuts cuts.csv] [--luma luma.tsv]` | Run the same checks on `timeline.json`. |
+| `recap chatcut-check <projectId> [--format shorts\|long-form] [--plan shot_plan.json] [--cuts cuts.csv] [--luma luma.tsv]` | Check ChatCut timelines for `DUP`, `HOLD`, `REWIND?`, `STRADDLE`, `DARK`, `DRIFT`, `POLICY`, `RUN`, and `AUDIO`. |
+| `recap check-clips <timeline.json> [--format shorts\|long-form] [--plan shot_plan.json] [--cuts cuts.csv] [--luma luma.tsv]` | Run the same checks on `timeline.json`. |
 
 ## References
 
@@ -31,5 +31,5 @@ All tools run from any workspace via `recap ...` (requires `ffmpeg` / `ffprobe` 
 1. Delegate shot selection and storyboard inspection to `shot-director` so contact sheets never bloat the main thread.
 2. Pause before timeline placement **only** if `validate-plan` reports a `rewrite_needed` blocker or a meaning-changing stand-in needs user input.
 3. Import third-party source footage with `skipTranscription: true`.
-4. Place the compiled `--scope hook` batch first for user approval, then `--scope remaining`.
-5. Run `recap chatcut-check <projectId> --plan shot_plan.json --cuts cuts.csv --luma media/watch/luma.tsv` after every round of edits.
+4. Place the compiled `--scope hook` batch first for user approval (`15s` for Shorts, `30s` for long-form), then `--scope remaining`.
+5. Run `recap chatcut-check <projectId> --format <shorts|long-form> --plan shot_plan.json --cuts cuts.csv --luma media/watch/luma.tsv` after every round of edits.

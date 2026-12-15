@@ -44,3 +44,4 @@ src/tuberunner_recaps/
 - [ADR-003: Deterministic Pre-Gates and Cropped Storyboard Verification](adr-003-deterministic-gates-and-cropped-storyboard.md)
 - [ADR-004: Single-Source Shot Plan Compiler and Drift-Aware QC](adr-004-single-source-shot-plan-compiler.md)
 - [ADR-005: Plugin Organization and Windows iGPU Offloading](adr-005-plugin-organization-and-igpu-offload.md)
+- [ADR-006: Dual-Format Playbooks and Copyright Profiles](adr-006-dual-format-playbooks-and-copyright-profiles.md)

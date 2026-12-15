@@ -9,7 +9,7 @@ Format-specific pacing, transitions, captions, and audio mix live in the active 
 3. **Every clip earns its words:** Whether literal or associative, the viewer must immediately understand why this shot is on screen while those exact words are spoken.
 4. **No same-shot rewinds:** Never play the later half of a single camera shot and then jump back to its earlier half. Trim the shot, use two forward pieces, or cut away to a different shot.
 5. **Respect cause and effect:** Within an action beat, keep physical steps in causal order unless intentionally using `hook-flashforward`.
-6. **Verify the crop:** A shot only counts if the named subject, prop, or reaction reads clearly inside the channel's target canvas crop (`1:1` or `9:16`).
+6. **Verify the framing:** In `crop` mode (Shorts `1:1` or `9:16`), confirm the named subject, prop, or reaction reads clearly inside the target crop. In `contain` mode (Long-Form `16:9`), keep native film aspect uncropped unless a clause explicitly sets `framing: "crop"`.
 
 ## The 6 Editorial Modes
 
@@ -21,8 +21,8 @@ Tag every clause in `shot_plan.json` with one of these modes:
 | `action-chain` | Fast physical sequence where 1 beat spans cause -> impact -> reaction. | `shots_catalog.tsv` (2-3 rapid shots, `0.6-1.4s` each) | Keep chronological order; cut just before or on the impact peak. |
 | `lore-montage` | Backstory, world rules, scale, or multi-step exposition where one scene lacks enough coverage. | `broll_bank.tsv` + `shots_catalog.tsv` | Cross-scene B-roll allowed as long as `spoiler_after_s <= spoiler_ceiling_s`. |
 | `commentary-reaction` | Narrator delivers wry commentary, irony, or judgment ("Clearly, he hadn't thought this through"). | `shots_catalog.tsv` or `broll_bank.tsv` (`category=reaction`) | Pair with an expressive face, aftermath beat, or ironic contrast shot. |
-| `hook-flashforward` | Opening 0-15s hook teasing the wildest spectacle or turning point before rewinding to setup. | `broll_bank.tsv` (`spectacle`) or climax shots | Mark `allow_spoiler: true` only when the hook intentionally flashes forward; never reuse the exact same `[src_in, src_out]` interval later in the cut (`DUP`). |
-| `film-dialogue-clip` | Spoken movie line (`>> FILM CLIP`) playing original movie audio. | `.srt` word timestamps + `shots_catalog.tsv` | Must use `speed: 1.0` and compiles to `media: "audio-video"`. |
+| `hook-flashforward` | Opening hook (`0-15s` Shorts, `0-30s` Long-Form) teasing the wildest spectacle or turning point before rewinding to setup. | `broll_bank.tsv` (`spectacle`) or climax shots | Mark `allow_spoiler: true` only when the hook intentionally flashes forward; never reuse the exact same `[src_in, src_out]` interval later in the cut (`DUP`). |
+| `film-dialogue-clip` | Spoken movie line (`>> FILM CLIP`) playing original movie audio. | `.srt` word timestamps + `shots_catalog.tsv` | Must use `speed: 1.0` and compiles to `media: "audio-video"`. Allowed by default in `shorts`; disallowed in `long-form` unless `brand/brand.md` or clause sets `allow_film_dialogue: true`. |
 
 ## When No Honest Shot Exists
 
