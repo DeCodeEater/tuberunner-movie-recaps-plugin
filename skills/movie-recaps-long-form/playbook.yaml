@@ -1,0 +1,14 @@
+schema_version: 1
+slug: movie-recaps-long-form
+niche: movie-recaps
+format: long-form
+areas:
+- titles
+- thumbnails
+- description-tags
+- scripts
+- visual-editing
+- audio-bgm
+corpus:
+  competitors: []
+  last_updated: null

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from tuberunner_recaps import chatcut_check, clip_checks, recap_titles, watch_join
+from tuberunner_recaps.core import media as core_media
 
 
 def test_duplicate_hold_and_rewind_checks(tmp_path: Path) -> None:
@@ -126,3 +127,71 @@ def test_recap_cli_help(args: list[str]) -> None:
         check=False,
     )
     assert res.returncode == 0, res.stderr
+
+
+def test_hwaccel_input_args_and_decode_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TUBERUNNER_NO_HWACCEL", raising=False)
+    args = core_media.hwaccel_input_args()
+    assert args in (["-hwaccel", "d3d11va"], ["-hwaccel", "auto"])
+
+    monkeypatch.setenv("TUBERUNNER_NO_HWACCEL", "1")
+    assert core_media.hwaccel_input_args() == []
+    monkeypatch.delenv("TUBERUNNER_NO_HWACCEL", raising=False)
+
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **_kwargs):
+        calls.append(list(cmd))
+        rc = 1 if "-hwaccel" in cmd else 0
+        return subprocess.CompletedProcess(cmd, rc, stdout="", stderr="hwaccel failed" if rc else "")
+
+    monkeypatch.setattr(core_media.subprocess, "run", fake_run)
+    res = core_media.run_ffmpeg_decode(["-version"], check=True)
+    assert res.returncode == 0
+    assert len(calls) == 2
+    assert "-hwaccel" in calls[0]
+    assert "-hwaccel" not in calls[1]
+
+
+def test_longform_copyright_policy_checks_fail_clip_and_chatcut(tmp_path: Path) -> None:
+    tl_path = tmp_path / "lf_bad.json"
+    tl_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "canvas": {"width": 1920, "height": 1080, "fps": 30},
+                "sources": {"s1": "film.mp4"},
+                "video": [
+                    {"id": "v1", "source": "s1", "in": 10.0, "out": 12.5},
+                    {"id": "v2", "source": "s1", "in": 14.0, "out": 16.5},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Without --format, legacy check passes; with --format long-form, 1.5s gap < 3.0s and 5.0s run > 4.5s -> fails
+    assert clip_checks.main([str(tl_path), "--json"]) == 0
+    assert clip_checks.main([str(tl_path), "--format", "long-form", "--json"]) == 1
+
+    proj = tmp_path / "lf.chatcutproject"
+    (proj / "assets" / "video").mkdir(parents=True)
+    (proj / "timelines").mkdir(parents=True)
+    asset_file = tmp_path / "movie.mp4"
+    asset_file.write_bytes(b"")
+    (proj / "assets" / "video" / "v1.json").write_text(
+        json.dumps({"id": "v1", "path": str(asset_file)}),
+        encoding="utf-8",
+    )
+    tl_cc = {
+        "id": "tl1",
+        "fps": 30,
+        "videoItems": [
+            {"id": "item1", "assetId": "v1", "trackId": "V1", "startFrame": 0, "durationFrames": 60, "sourceIn": 1_000_000},
+        ],
+        "audioItems": [
+            {"id": "aud1", "assetId": "v1", "trackId": "A1", "startFrame": 0, "durationFrames": 60, "sourceIn": 1_000_000},
+        ],
+    }
+    (proj / "timelines" / "tl1.json").write_text(json.dumps(tl_cc), encoding="utf-8")
+    assert chatcut_check.main([str(proj), "--format", "shorts", "--json"]) == 0
+    assert chatcut_check.main([str(proj), "--format", "long-form", "--json"]) == 1

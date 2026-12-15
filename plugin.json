@@ -1,12 +1,12 @@
 {
   "name": "tuberunner-movie-recaps",
   "displayName": "TubeRunner Movie Recaps",
-  "version": "0.1.0",
-  "description": "Movie Recaps add-on plugin for TubeRunner: dialogue-free movie splitting, OpenSubtitles lookup, parallel footage watching, ChatCut/timeline clip-reuse checks, recap title archetype analysis, and a 6-area Movie Recaps playbook template.",
+  "version": "0.3.0",
+  "description": "Movie Recaps add-on plugin for TubeRunner: dual short-form (movie-recaps-shorts) and long-form (movie-recaps-long-form) playbooks, format-aware framing and copyright profiles, dialogue-free movie splitting, OpenSubtitles lookup, two-tier footage watching and B-roll indexing, creative shot directing with cropped IN/MID/OUT storyboards, deterministic ChatCut/timeline compilation, and sync-drift/clip-reuse checks.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Split a movie into 10 dialogue-free parts with subtitles",
-    "Watch source footage in parallel parts and build WATCH.md",
-    "Check my Movie Recaps timeline for reused clips and rewinds"
+    "Watch source footage in parallel parts and build WATCH.md and broll_bank.tsv",
+    "Direct shots for my approved script, audit the storyboard, and compile ChatCut batches"
   ]
 }

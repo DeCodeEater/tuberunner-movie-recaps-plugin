@@ -1,3 +1,3 @@
-"""TubeRunner Movie Recaps niche extension package."""
+"""TubeRunner Movie Recaps niche extension plugin and CLI."""
 
-__version__ = "0.1.0"
+__version__ = "0.3.0"
