@@ -9,13 +9,25 @@ A standalone **Antigravity niche extension plugin** and `recap` CLI for movie an
 
 ## Quickstart
 
-Install `recap` globally in editable mode so every channel workspace can invoke `recap` directly:
+Install **TubeRunner** (`tuberunner`) first if you want full channel workspace scaffolding, reference analysis, and YouTube Analytics (`tuberunner init --no-playbook`, `status`, `analyze`, `analytics`, `edit`).
+
+### Install as an Antigravity Plugin + Global CLI
+
+Clone the repository directly into your Antigravity plugins directory (or clone it elsewhere and create a symlink / Windows junction at that path):
+
+- **macOS / Linux:** `~/.gemini/config/plugins/tuberunner-movie-recaps`
+- **Windows:** `%USERPROFILE%\.gemini\config\plugins\tuberunner-movie-recaps`
+
+Then install `recap` globally in editable mode so every channel workspace can invoke `recap` directly:
 
 ```bash
+cd ~/.gemini/config/plugins/tuberunner-movie-recaps
 uv sync
 uv tool install --editable . --force
 recap --help
 ```
+
+Enable **tuberunner-movie-recaps** in Antigravity's **Plugins** panel (restart Antigravity if the newly added plugin directory is not listed yet).
 
 ## CLI Command Reference
 
