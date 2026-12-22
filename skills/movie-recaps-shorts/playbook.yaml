@@ -10,26 +10,5 @@ areas:
 - visual-editing
 - audio-bgm
 corpus:
-  competitors:
-  - handle: '@Yandou-stories'
-    url: https://www.youtube.com/@Yandou-stories
-    sample: 69
-    filter: 2026 uploads, >= 100000 views
-    date_range: 2026-04-21..2026-12-12
-    areas_researched:
-    - scripts
-    - titles
-    - description-tags (title hashtags only)
-    - thumbnails
-    - visual-editing
-    - audio-bgm
-  - handle: '@Radha80s'
-    url: https://www.youtube.com/@Radha80s
-    sample: 64
-    filter: 2026 uploads, >= 100000 views
-    date_range: 2026-02-25..2026-12-12
-    areas_researched:
-    - scripts
-    - titles
-    - description-tags (title hashtags only)
-  last_updated: '2026-12-14'
+  competitors: []
+  last_updated: null

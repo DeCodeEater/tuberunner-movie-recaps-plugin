@@ -1,12 +1,12 @@
 ---
 name: movie-recaps-shorts
-description: Niche playbook for movie-recaps (shorts). Stores measured competitor benchmarks, patterns, and pitfalls across titles, thumbnails, descriptions, scripts, visual editing, and audio/BGM.
+description: Niche playbook template for short-form (Shorts) movie-recaps channels. Stores measured competitor benchmarks, narrative structure, cropped visual editing rules, audio/BGM levels, and copyright-safety profiles.
 ---
 
 # movie-recaps (shorts) Playbook
 
-This playbook holds transferable craft and measured ranges for the **movie-recaps** niche (shorts).
-Populate each area below using the `channel-research` skill, or install a pre-built playbook pack.
+This playbook holds transferable craft and measured ranges for **short-form (`Shorts`) movie-recaps** channels.
+Populate each area below using TubeRunner's `channel-research` skill (and `recap analyze-titles <manifest.json|titles.txt>` for title opener and structural archetype breakdowns).
 
 ## Areas
 
@@ -21,25 +21,20 @@ Populate each area below using the `channel-research` skill, or install a pre-bu
 
 | Area | Status | Corpus |
 | --- | --- | --- |
-| Scripts | Researched | 133 scripts, 2 competitors, 2026 ≥ 100K views (as of 2026-12-14) |
-| Titles | Researched | Same 133 videos |
-| Descriptions and Tags | Partial (title hashtags only) | Same 133 videos |
-| Thumbnails | Partial (@Yandou-stories only) | 69 thumbnails, 2026 >= 100K views (as of 2026-12-14) |
-| Visual Editing | Partial (@Yandou-stories Saga Chapter) | 33 videos measured, Top 10 inspected (as of 2026-12-14) |
-| Audio and BGM | Partial (@Yandou-stories Saga Chapter) | 33 audio tracks measured, Top 5 audited (as of 2026-12-14) |
+| Titles | Not yet researched | — |
+| Thumbnails | Not yet researched | — |
+| Descriptions and Tags | Not yet researched | — |
+| Scripts | Not yet researched | — |
+| Visual Editing | Not yet researched | — |
+| Audio and BGM | Not yet researched | — |
 
-## Headline Numbers
+## How Shorts Differs from Long-Form
 
-- **Script budget (long Short)** `[measured]`: 133s, 500 words, 221 wpm (P10-P90: 107-169s, 387-578 words). A ~60s / ~200-word cut also exists.
-- **Six script archetypes** `[observed]`: Saga Chapter, Survival Siege, Power Showcase, Ingenuity Chain, Deadly Rule, Trial Gauntlet. Each has a beat map in `scripts.md`.
-- **Hook** `[measured]`: In-Medias-Res is the default (91/133, 329K median), but premise-type openings win in every archetype (Superlative 1.55M, High-Stakes Rule 800K median).
-- **Title** `[measured]`: Rule / Prohibition (1.83M median) and Two-Beat Turn (690K, 24% of views) lead. Specific numbers lift (1.94M vs 327K). `!`, franchise names and >= 13 words drag.
-- **Thumbnail** `[measured]`: a single frame from the Short, not a designed graphic. A zoomed, darkened side fill beats black bars (600K vs 306K median). Mythic-entity frames lead (1.42M median); plain reaction faces trail (133K).
-- **Title-hook handshake** `[measured]`: either the title or the first line must carry the premise. A vague title + a mid-action open is the weakest combination (242K).
-- **Visual editing & pacing (Saga Chapter)** `[measured]`: `1:1` square (`87.9%` full-bleed center crop), `29.7 cuts/min`, median shot `1.68s` (`p90 = 3.47s`), `89.6%` shots with motion, captions at `y = 57.4%-60.8%`.
-- **Audio & BGM (Saga Chapter)** `[measured]`: `-8.5 LUFS`, voice `+5.6 dB` above continuous dark tension bed, `0` dead-silence drops `>= 0.35s`, `12.3` sub-bass booms/min.
+- **Canvas & Framing:** `1:1` (`1080x1080`) or `9:16` (`1080x1920`) with `framing: "crop"` for pan-and-scan framing on widescreen source films.
+- **Hook Checkpoint:** `15.0s` opening hook window (`hook_end_s: 15.0`), rather than `30.0s` for long-form.
+- **Shorts Copyright Profile:** `3.5s` hold warning, `6.5s` hard single-clip cap, `>= 1.0s` same-scene trim gap, and brief isolated film dialogue clips allowed by default (`allow_film_dialogue: true`, `<= 5.0s` at `1.0x` speed).
 
 ## Rules
 
 - Tag every claim as `[measured]`, `[observed]`, or `[inferred]`.
-- Keep plot-specific or channel-private details out of the playbook; put channel choices in `brand/brand.md`.
+- Keep source-specific plot spoilers or channel-private details out of the playbook; put channel choices in `brand/brand.md`.
