@@ -55,7 +55,7 @@ Enable **tuberunner-movie-recaps** in Antigravity's **Plugins** panel (restart A
 - `skills/movie-splitter/` -- Zero-quota dialogue-free movie splitting workflow
 - `skills/movie-recap-ingest/` -- Tier-1 OpenSubtitles, shot sheets, beat logs, and B-roll bank
 - `skills/movie-recap-directing/` -- Tier-2 scene indexing, Editorial Modes, cropped storyboards, compilation, and QC
-- `skills/movie-recaps-shorts/` -- Measured short-form Movie Recaps playbook (`1:1` / `9:16` crop, Shorts pacing & copyright profile)
+- `skills/movie-recaps-shorts/` -- Clean short-form Movie Recaps playbook template (`1:1` / `9:16` crop, Shorts pacing & copyright profile)
 - `skills/movie-recaps-long-form/` -- Clean long-form Movie Recaps playbook template (`16:9` native-aspect `contain` framing & Content ID copyright profile)
 - `src/tuberunner_recaps/` -- Domain subpackages (`core`, `splitter`, `ingest`, `directing`, `checks`, `research`) and `recap` CLI
 - `docs/architecture/` -- System overview and Architecture Decision Records ([docs/architecture/README.md](docs/architecture/README.md))
