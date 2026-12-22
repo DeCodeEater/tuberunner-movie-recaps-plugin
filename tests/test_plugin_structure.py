@@ -63,7 +63,7 @@ def test_plugin_manifest_valid() -> None:
 
     assert set(data.keys()).issubset(ALLOWED_PLUGIN_KEYS)
     assert data["name"] == "tuberunner-movie-recaps"
-    assert data["version"] == "0.3.0"
+    assert data["version"] == "0.3.1"
     assert isinstance(data["description"], str) and data["description"].strip()
     assert (REPO_ROOT / data["logo"]).is_file()
 
